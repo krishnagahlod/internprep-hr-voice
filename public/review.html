@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Call review · HR Round in Hinglish</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='10' fill='%238b5cf6'/></svg>">
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@700,800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/review.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" style="color:inherit;text-decoration:none"><span class="tile" aria-hidden="true"></span>InternPrep AI</a>
+    <span class="by">call review</span>
+  </header>
+  <main class="wide">
+    <section class="card">
+      <p class="eyebrow">Where does Meera go wrong?</p>
+      <h1>Call review</h1>
+      <p class="lead">Every interview can be downloaded as a session log. This page reads logs from real people and from the test bench (simulated candidates whose words are known, so transcription errors can be measured) and runs the same failure checks on all of them. Files stay in your browser.</p>
+      <div class="row">
+        <button type="button" class="primary" data-run="/bench/results.json">Open the latest test-bench run</button>
+        <button type="button" data-run="/bench/baseline.json">Open the first run (before fixes)</button>
+        <label class="file">Add session logs (.json)<input id="files" type="file" accept=".json,application/json" multiple></label>
+      </div>
+    </section>
+    <section id="summary" class="card" hidden></section>
+    <div id="sessions"></div>
+  </main>
+</body>
+</html>

@@ -20,7 +20,8 @@ http.createServer(async (req, res) => {
         body: req.method === 'GET' ? undefined : Buffer.concat(chunks),
       }));
       res.writeHead(r.status, Object.fromEntries(r.headers));
-      return res.end(Buffer.from(await r.arrayBuffer()));
+      if (r.body) for await (const chunk of r.body) res.write(chunk);   // pass streams through as they come
+      return res.end();
     }
     const file = path.join(PUBLIC, url.pathname === '/' ? 'index.html' : url.pathname);
     if (!file.startsWith(PUBLIC + path.sep)) return res.writeHead(403).end();

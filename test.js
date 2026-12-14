@@ -45,3 +45,31 @@ console.log('all checks passed');
 assert.deepEqual(applyReply('Sure. [ REPEAT ] Where do you see yourself?', { i: 5, f: 0, n: 6 }),
   { reply: 'Sure. Where do you see yourself?', step: { i: 5, f: 0, n: 7 }, done: false });
 console.log('tag checks passed');
+
+// failure checks shared by the review page and the test bench
+import { findIssues, englishRecall } from './public/checks.js';
+assert.deepEqual(englishRecall('मैंने Python में dashboard बनाया', 'मैंने पाइथन में dashboard बनाया'), { recall: 50, missed: ['python'] });
+assert.equal(englishRecall('सिर्फ हिंदी', 'x'), null);
+const kinds = (s) => findIssues(s).map((i) => i.kind).sort();
+assert.deepEqual(kinds({ log: [
+  { who: 'interviewer', text: 'Tell me about yourself?', step: { i: 0 } },
+  { who: 'candidate', text: 'I am Rahul.', truth: 'I am Rahul from Nagpur.' },
+  { who: 'interviewer', text: 'Great answer! [NEXT] Tell me about yourself? Why this role?', llmMs: 3000, step: { i: 6 } },
+], history: [{ role: 'user', content: 'I am Rahul.' }], report: { answers: [{ question: 'q', say_it_like_this: 'I led 4 people for [number] months.' }] } }),
+['english-lost', 'praise', 'repeated-question', 'report-number', 'slow-reply', 'tag-leak', 'two-questions']);
+// asking again after "please repeat" is not a failure
+assert.deepEqual(kinds({ log: [
+  { who: 'interviewer', text: 'Tell me about yourself?', step: { i: 6 } },
+  { who: 'candidate', text: 'Sorry, can you repeat that?' },
+  { who: 'interviewer', text: 'Sure. Tell me about yourself?', step: { i: 6 } },
+] }), []);
+assert.deepEqual(kinds({ log: [{ who: 'interviewer', text: 'Sure, we provide training in SQL. Any other question?', step: { i: 6 } }] }), ['company-claim']);
+console.log('failure checks passed');
+
+// several Groq keys, and the quota message only for real rate limits
+import { groqKeys, isQuota } from './lib/llm.js';
+process.env.GROQ_API_KEY = ' a, b ,,c ';
+assert.deepEqual(groqKeys(), ['a', 'b', 'c']);
+assert.equal(isQuota(new Error('openai/gpt-oss-20b key2 429: {"error":...}')), true);
+assert.equal(isQuota(new Error('openai/gpt-oss-20b key1 500: server error')), false);
+console.log('key checks passed');

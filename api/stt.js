@@ -1,5 +1,7 @@
-// Speech to text. Sarvam first (built for Hindi, Hinglish and Indian English); Groq Whisper when Sarvam
-// is missing, out of free credit or down, so the app keeps working for free.
+import { groqKeys } from '../lib/llm.js';
+// Speech to text. Providers are tried in order and skipped when their key is missing:
+// Sarvam (built for Hindi, Hinglish and Indian English), Deepgram (multilingual, code-switching),
+// then Groq Whisper, which is free, so the app keeps working when the credits run out.
 
 const MAX_BYTES = 2_000_000;   // about 60 s of 16 kHz 16-bit mono WAV
 
@@ -9,8 +11,7 @@ export async function POST(request) {
     return Response.json({ error: 'Audio is missing or longer than about a minute.' }, { status: 400 });
   }
   const t0 = Date.now();
-  const providers = process.env.SARVAM_API_KEY ? [['sarvam', sarvam], ['groq-whisper', whisper]] : [['groq-whisper', whisper]];
-  for (const [provider, transcribe] of providers) {
+  for (const [provider, transcribe] of available()) {
     try {
       return Response.json({ text: (await transcribe(audio)).trim(), provider, ms: Date.now() - t0 });
     } catch (e) {
@@ -18,6 +19,15 @@ export async function POST(request) {
     }
   }
   return Response.json({ error: 'Could not hear that. Please say it again.' }, { status: 502 });
+}
+
+export const PROVIDERS = { sarvam, deepgram, whisper };
+const KEYS = { sarvam: 'SARVAM_API_KEY', deepgram: 'DEEPGRAM_API_KEY', whisper: 'GROQ_API_KEY' };
+export const available = () => Object.entries(PROVIDERS).filter(([name]) => process.env[KEYS[name]]);
+
+async function check(r) {
+  if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 300)}`);
+  return r.json();
 }
 
 function form(audio, fields) {
@@ -34,16 +44,34 @@ async function sarvam(audio) {
     // codemix: English words stay in English, Hindi words come back in Devanagari
     body: form(audio, { model: 'saaras:v4', mode: 'codemix', language_code: 'unknown' }),
   });
-  if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 300)}`);
-  return (await r.json()).transcript ?? '';
+  return (await check(r)).transcript ?? '';
+}
+
+async function deepgram(audio) {
+  const r = await fetch('https://api.deepgram.com/v1/listen?model=nova-3&language=multi&smart_format=true', {
+    method: 'POST',
+    headers: { Authorization: `Token ${process.env.DEEPGRAM_API_KEY}`, 'Content-Type': 'audio/wav' },
+    body: audio,
+  });
+  return (await check(r)).results?.channels?.[0]?.alternatives?.[0]?.transcript ?? '';
 }
 
 async function whisper(audio) {
+  let lastError;
+  for (const key of groqKeys()) {   // next key only when this one is rate limited
+    try { return await whisperWith(key, audio); } catch (e) { lastError = e; if (!/^429/.test(e.message)) throw e; }
+  }
+  throw lastError;
+}
+
+async function whisperWith(key, audio) {
   const r = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
-    body: form(audio, { model: 'whisper-large-v3-turbo', response_format: 'json' }),
+    headers: { Authorization: `Bearer ${key}` },
+    // a style sample: without it, Whisper writes English words said in a Hindi sentence in Devanagari
+    // ("इंटर्नशिप"), which breaks the Hindi-share count and English terms in the report. The terms in it are
+    // ones the test bench saw misheard (Kanban as "kamban", spaCy as "Spacey").
+    body: form(audio, { model: 'whisper-large-v3-turbo', response_format: 'json', prompt: 'मैंने internship में daily production के Excel reports बनाए, और project में Python, SQL, Power BI dashboard, Kanban board और spaCy use किया।' }),
   });
-  if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 300)}`);
-  return (await r.json()).text ?? '';
+  return (await check(r)).text ?? '';
 }

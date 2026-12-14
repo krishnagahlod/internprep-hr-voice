@@ -1,4 +1,4 @@
-import { groqChat } from '../lib/llm.js';
+import { groqChat, isQuota, OUT_OF_QUOTA } from '../lib/llm.js';
 import { cleanReport, readInput, reportMessages } from '../lib/interview.js';
 
 export async function POST(request) {
@@ -13,6 +13,7 @@ export async function POST(request) {
       return Response.json({ ...cleanReport(text), model });
     } catch (e) {
       console.error('report', e.message);
+      if (isQuota(e)) return Response.json({ error: OUT_OF_QUOTA }, { status: 429 });   // retrying cannot help
     }
   }
   return Response.json({ error: 'Could not write the report. Please try again.' }, { status: 502 });

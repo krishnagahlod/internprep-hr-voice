@@ -1,14 +1,18 @@
 import { speechStats } from './metrics.js';
 
 const $ = (id) => document.getElementById(id);
+const REDEMPTION_MS = 1200;   // silence that ends a turn; a longer pause is fine, the parts are joined
 const S = {
   name: '', role: '', bargeIn: true,
   history: [],                // what the interviewer model sees: {role, content}
   step: { i: -1, f: 0, n: 0 }, // interview position, decided by the server
   draft: '',                  // the candidate's current answer, not yet replied to
   seq: 0,                     // bumped whenever a pending reply goes stale
-  player: null, vad: null, muted: false, ended: false, ignoreSegment: false,
-  speechSec: 0, sttQueue: Promise.resolve(), log: [], report: null, stats: null,
+  voice: null, vad: null, muted: false, ended: false, ignoreSegment: false,
+  speechEndAt: 0,             // when the candidate last stopped talking (for the wait they felt)
+  speechSec: 0, sttQueue: Promise.resolve(), log: [], report: null, reportError: null, stats: null,
+  startedAt: new Date().toISOString(),
+  retry: null,                // {samples: [], onDone} while re-answering a question on the report
 };
 
 // ---------- small helpers ----------
@@ -22,6 +26,26 @@ async function api(path, body) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok && !data.fallback) throw new Error(data.error || `Something went wrong (${r.status}).`);
   return data;
+}
+
+// Reads the interviewer's streamed reply: calls onSentence as each sentence arrives, returns the final message.
+async function streamChat(body, onSentence) {
+  const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Something went wrong (${r.status}).`);
+  let buf = '', final = null;
+  for await (const chunk of r.body.pipeThrough(new TextDecoderStream())) {
+    buf += chunk;
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines.filter(Boolean)) {
+      const msg = JSON.parse(line);
+      if (msg.error) throw new Error(msg.error);
+      if (msg.s) onSentence(msg.s);
+      if (msg.step) final = msg;
+    }
+  }
+  if (!final) throw new Error('The interviewer could not reply. Please try again.');
+  return final;
 }
 
 function el(tag, cls, text) {
@@ -57,31 +81,59 @@ function toWav(samples, rate = 16000) {
 }
 
 // ---------- speaking ----------
-function stopSpeaking() {
-  S.player?.stop();
-  S.player = null;
-}
-
-// Plays Sarvam's voice; if that is unavailable, the browser's own voice. Resolves when finished or interrupted.
-async function play(text) {
-  const t0 = performance.now();
-  const data = await api('tts', { text: text.slice(0, 700) }).catch(() => ({ fallback: true }));
-  const ttsMs = Math.round(performance.now() - t0);
-  return { ttsMs, voice: data.audio ? 'sarvam' : 'browser', done: new Promise((resolve) => {
-    if (data.audio) {
-      const a = new Audio(`data:audio/mpeg;base64,${data.audio}`);
+// A queue of sentences. Each sentence's audio is fetched as soon as it is added, so the next one is ready
+// while the current one plays. Sarvam's voice when available, otherwise the browser's own.
+function makeVoice({ onFirstSound } = {}) {
+  const queue = [];
+  let closed = false, stopped = false, wake = () => {}, current = null, heard = false;
+  const v = {
+    playing: false,
+    say(text) {
+      queue.push(api('tts', { text: text.slice(0, 700) }).catch(() => ({ fallback: true })).then((d) => ({ ...d, text })));
+      wake();
+    },
+    end() { closed = true; wake(); },
+    stop() { stopped = true; current?.(); wake(); },
+  };
+  const playOne = (d) => new Promise((resolve) => {
+    current = resolve;
+    if (!heard) { heard = true; onFirstSound?.(d.audio ? 'sarvam' : 'browser'); }
+    if (d.audio) {
+      const a = new Audio(`data:audio/mpeg;base64,${d.audio}`);
       a.onended = a.onerror = resolve;
-      S.player = { stop: () => { a.pause(); resolve(); } };
+      current = () => { a.pause(); resolve(); };
       a.play().catch(resolve);
     } else {
-      const u = new SpeechSynthesisUtterance(text);
+      const u = new SpeechSynthesisUtterance(d.text);
       u.lang = 'en-IN';
       u.onend = u.onerror = resolve;
-      setTimeout(resolve, 2000 + text.length * 90);   // Chrome sometimes never fires onend; do not hang the call
-      S.player = { stop: () => { speechSynthesis.cancel(); resolve(); } };
+      setTimeout(resolve, 2000 + d.text.length * 90);   // Chrome sometimes never fires onend; do not hang the call
+      current = () => { speechSynthesis.cancel(); resolve(); };
       speechSynthesis.speak(u);
     }
-  }) };
+  });
+  v.done = (async () => {
+    for (;;) {
+      if (stopped) break;
+      if (queue.length) {
+        const d = await queue.shift();
+        if (stopped) break;
+        v.playing = true;
+        await playOne(d);
+        v.playing = false;
+        continue;
+      }
+      if (closed) break;
+      await new Promise((r) => { wake = r; });
+    }
+    v.playing = false;
+  })();
+  return v;
+}
+
+function stopSpeaking() {
+  S.voice?.stop();
+  S.voice = null;
 }
 
 // ---------- the conversation loop ----------
@@ -90,35 +142,57 @@ async function interviewerTurn() {
   setStatus('thinking', 'Meera is thinking…');
   const answer = S.draft.trim();
   const history = answer ? [...S.history, { role: 'user', content: answer }] : S.history;
-  let res;
+  const t0 = performance.now();
+  const entry = { at: new Date().toISOString(), who: 'interviewer' };
+  const voice = S.voice = makeVoice({
+    onFirstSound: (via) => {
+      entry.voice = via;
+      entry.firstSoundMs = Math.round(performance.now() - t0);
+      if (answer && S.speechEndAt) entry.waitMs = Math.round(performance.now() - S.speechEndAt);
+    },
+  });
+  let line = null, final;
   try {
-    res = await api('chat', { name: S.name, role: S.role, history, step: S.step });
+    final = await streamChat({ name: S.name, role: S.role, history, step: S.step }, (sentence) => {
+      if (mine !== S.seq) return;
+      if (!line) {
+        line = addLine('agent', '');
+        setStatus('speaking', S.bargeIn ? 'Meera is speaking. Just start talking to interrupt.' : 'Meera is speaking…');
+      }
+      line.textContent = `${line.textContent} ${sentence}`.trim();
+      voice.say(sentence);
+    });
   } catch (e) {
+    voice.stop();
+    line?.remove();
     if (mine === S.seq) setStatus('error', `${e.message} Say your answer again, or end the interview.`);
     return;
   }
-  if (mine !== S.seq || S.ended) return;   // the candidate kept talking: a newer turn will answer all of it
-  S.history = [...history, { role: 'assistant', content: res.reply }];
+  if (mine !== S.seq || S.ended) {   // the candidate kept talking: a newer turn will answer all of it
+    voice.stop();
+    line?.remove();
+    return;
+  }
+  S.history = [...history, { role: 'assistant', content: final.reply }];
   S.draft = '';
-  S.step = res.step;
-  const entry = { at: new Date().toISOString(), who: 'interviewer', text: res.reply, model: res.model, llmMs: res.ms, step: res.step };
+  S.step = final.step;
+  Object.assign(entry, { text: final.reply, model: final.model, llmMs: final.ms, step: final.step });
   S.log.push(entry);
-  addLine('agent', res.reply);
-  setStatus('speaking', S.bargeIn ? 'Meera is speaking. Just start talking to interrupt.' : 'Meera is speaking…');
-  const { ttsMs, voice, done } = await play(res.reply);
-  Object.assign(entry, { ttsMs, voice });
-  if (mine !== S.seq) { stopSpeaking(); return; }   // interrupted while the voice was loading
-  await done;
-  S.player = null;
-  if (res.done) return finish();
-  if (mine === S.seq && !S.ended) listening();
+  voice.end();
+  await voice.done;
+  if (mine !== S.seq) return;   // interrupted
+  S.voice = null;
+  if (final.done) return finish();
+  if (!S.ended) listening();
 }
 
 async function onSegment(samples) {
+  if (S.retry) { S.retry.samples.push(samples); return; }
   if (S.ended) return;
   if (S.ignoreSegment) { S.ignoreSegment = false; return; }   // heard during Meera's turn with interrupting turned off
   const seconds = samples.length / 16000;
   S.speechSec += seconds;
+  S.speechEndAt = performance.now();
   setStatus('thinking', 'Got it…');
   let res;
   try {
@@ -139,13 +213,13 @@ async function onSegment(samples) {
 }
 
 function onSpeechStart() {
-  if (S.ended) return;
-  if (S.player) {
+  if (S.retry || S.ended) return;
+  if (S.voice?.playing) {
     if (!S.bargeIn) { S.ignoreSegment = true; return; }
-    stopSpeaking();
     const last = S.log.findLast((l) => l.who === 'interviewer');
     if (last) last.interrupted = true;
   }
+  stopSpeaking();
   S.seq++;   // any reply still being written is now stale
   setStatus('hearing', 'Listening…');
 }
@@ -161,8 +235,9 @@ async function start(e) {
       baseAssetPath: 'https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/',
       onnxWASMBasePath: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/',
       getStream: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }),
-      redemptionMs: 1500,   // silence that ends a turn; people pause to think in interviews, and later parts are joined anyway
+      redemptionMs: REDEMPTION_MS,
       minSpeechMs: 300,
+      submitUserSpeechOnPause: true,   // pausing (mute, Done) keeps what was already said
       onSpeechRealStart: onSpeechStart,
       onSpeechEnd: (audio) => { S.sttQueue = S.sttQueue.then(() => onSegment(audio)); },   // keep parts in order
     });
@@ -179,7 +254,7 @@ function toggleMute() {
   S.muted = !S.muted;
   S.muted ? S.vad?.pause() : S.vad?.start();
   $('mute').textContent = S.muted ? 'Resume mic' : 'Pause mic';
-  if (!S.player) listening();
+  if (!S.voice?.playing) listening();
 }
 
 // ---------- report ----------
@@ -198,6 +273,7 @@ async function finish() {
     S.report = await api('report', { name: S.name, role: S.role, history: S.history });
     renderReport(S.report);
   } catch (e) {
+    S.reportError = e.message;
     $('verdict').textContent = e.message;
   }
 }
@@ -220,27 +296,89 @@ function renderStats(s) {
   }
 }
 
+async function hear(text, btn) {
+  stopSpeaking();
+  btn.disabled = true;
+  const v = S.voice = makeVoice();
+  v.say(text);
+  v.end();
+  await v.done;
+  btn.disabled = false;
+}
+
+function button(label, cls, onclick) {
+  const b = el('button', cls, label);
+  b.type = 'button';
+  b.onclick = onclick;
+  return b;
+}
+
+// Re-answer one question out loud and get it compared with the first attempt.
+function retryBox(a) {
+  const box = el('div', 'retry');
+  const result = el('div', 'retry-result');
+  const go = button('🎙 Answer it again', 'play', async () => {
+    if (S.retry) return;   // one recording at a time
+    stopSpeaking();
+    go.hidden = true;
+    done.hidden = false;
+    result.replaceChildren(el('p', 'fine', 'Recording… answer the question out loud, then press Done.'));
+    S.retry = { samples: [] };
+    S.vad?.start();
+  });
+  const done = button('Done', 'primary small', async () => {
+    done.hidden = true;
+    S.vad?.pause();
+    await new Promise((r) => setTimeout(r, 300));   // let the voice detector hand over its last piece
+    const parts = S.retry.samples;
+    S.retry = null;
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    if (!total) { result.replaceChildren(el('p', 'fine', 'Nothing was heard. Try again a little louder.')); go.hidden = false; return; }
+    const all = new Float32Array(total);
+    parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+    result.replaceChildren(el('p', 'fine', 'Comparing with your first answer…'));
+    try {
+      const heard = await api('stt', toWav(all));
+      const r = await api('retry', { role: S.role, question: a.question, first: a.you_said, target: a.say_it_like_this, second: heard.text });
+      (S.retries ??= []).push({ question: a.question, said: heard.text, ...r });
+      const head = { better: 'Better than your first try', same: 'About the same as your first try', worse: 'Weaker than your first try' }[r.verdict];
+      result.replaceChildren(
+        el('p', `verdict-${r.verdict}`, `${head}. ${r.line}`),
+        el('p', 'said', `This time you said: ${heard.text}`),
+        ...(r.improved.length ? [el('p', 'label', 'Improved'), listOf(r.improved)] : []),
+        ...(r.still_missing.length ? [el('p', 'label', 'Still missing'), listOf(r.still_missing)] : []),
+      );
+    } catch (e) {
+      result.replaceChildren(el('p', 'fine', e.message));
+    }
+    go.textContent = '🎙 Try once more';
+    go.hidden = false;
+  });
+  done.hidden = true;
+  box.append(go, done, result);
+  return box;
+}
+
+const listOf = (items) => {
+  const ul = el('ul');
+  ul.append(...items.map((t) => el('li', null, t)));
+  return ul;
+};
+
 function renderReport(r) {
   $('verdict').textContent = r.verdict;
   $('answers').replaceChildren(...r.answers.map((a, i) => {
     const card = el('article', 'answer');
-    const btn = el('button', 'play', '▶ Hear it');
-    btn.type = 'button';
-    btn.onclick = async () => {
-      stopSpeaking();
-      btn.disabled = true;
-      const { done } = await play(a.say_it_like_this);
-      await done;
-      btn.disabled = false;
-    };
+    const hearBtn = button('▶ Hear it', 'play', () => hear(a.say_it_like_this, hearBtn));
     card.append(
       el('h3', null, `${i + 1}. ${a.question}`),
       el('p', 'said', `You said: ${a.you_said}`),
       el('p', 'label', 'Say it like this'),
       el('blockquote', null, a.say_it_like_this),
-      btn,
+      el('div', 'row tight'),
       el('p', 'tip', `Tip: ${a.tip}`),
     );
+    card.querySelector('.row').append(hearBtn, retryBox(a));
     return card;
   }));
   $('strengths').replaceChildren(...r.strengths.map((t) => el('li', null, t)));
@@ -268,10 +406,16 @@ function reportMarkdown() {
   return lines.join('\n');
 }
 
+// Same shape as the test bench's sessions, so the review page reads both.
+const sessionLog = () => ({
+  version: 1, source: 'browser', role: S.role, startedAt: S.startedAt, ua: navigator.userAgent,
+  redemptionMs: REDEMPTION_MS, bargeIn: S.bargeIn, speechSec: S.speechSec, stats: S.stats,
+  log: S.log, history: S.history, report: S.report, reportError: S.reportError, retries: S.retries ?? [],
+});
+
 $('setup-form').addEventListener('submit', start);
 $('mute').addEventListener('click', toggleMute);
 $('end').addEventListener('click', finish);
 $('again').addEventListener('click', () => location.reload());
 $('dl-report').addEventListener('click', () => download('hr-round-report.md', reportMarkdown(), 'text/markdown'));
-$('dl-log').addEventListener('click', () => download('hr-round-session-log.json',
-  JSON.stringify({ role: S.role, ua: navigator.userAgent, speechSec: S.speechSec, stats: S.stats, log: S.log, history: S.history }, null, 2), 'application/json'));
+$('dl-log').addEventListener('click', () => download(`hr-round-session-${Date.now()}.json`, JSON.stringify(sessionLog(), null, 2), 'application/json'));
