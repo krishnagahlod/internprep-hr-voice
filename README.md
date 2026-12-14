@@ -13,19 +13,19 @@ Built as a standalone piece that will be added to [InternPrep AI](https://intern
 ## How it works
 
 ```
-browser mic ─▶ Silero VAD ─▶ /api/stt ─────────▶ /api/chat ──────────────▶ /api/tts ──▶ speaker
-              (in browser,   Sarvam saaras:v4     Groq gpt-oss-120b         Sarvam bulbul:v3,
-               1.2 s of      codemix, else        (20b backup), streamed    sentence by sentence,
-               silence ends  Deepgram nova-3      sentence by sentence      else the browser's voice
-               a turn)       multi, else Groq
-                             Whisper (free)
+browser mic ─▶ Silero VAD ─▶ /api/stt ─────────▶ /api/chat ──────────────▶ /api/tts ──────────▶ Web Audio
+              (in browser,   Sarvam saaras:v4     Groq gpt-oss-120b         Deepgram Aura-2,      (one timeline,
+               1.2 s of      codemix if set,      (20b backup), streamed    raw audio streamed    0.7 s buffer)
+               silence ends  else Groq Whisper,   sentence by sentence      per sentence
+               a turn)       else Deepgram nova-3
 end of round ─▶ /api/report (JSON) + speech stats in code ─▶ report ─▶ /api/retry per re-answered question
 ```
 
 - **Turn-taking.** If you pause mid-answer and keep talking, the parts are joined and any reply already being written is dropped. Speech that starts while the interviewer is speaking (or within 0.5 s after) is ignored, so laptop speakers cannot feed her own voice back as an answer; with headphones you can turn on interrupting by talking. A transcript that is mostly her last line is dropped too.
 - **The interview plan is in code.** `lib/interview.js` holds the topics. The model only writes the words and starts each reply with a tag (`[NEXT]`, `[FOLLOWUP]`, `[REPEAT]`, `[END]`); the code decides what happens next, at most one follow-up per topic, hard stop at 18 turns.
-- **Streaming.** The reply is sent sentence by sentence and each sentence's voice is fetched while the previous one plays.
-- **Free fallbacks.** Without Sarvam or Deepgram keys, transcription uses Groq Whisper and the voice is the browser's own.
+- **Streaming.** The reply is sent sentence by sentence. Each sentence's voice (Deepgram Aura-2, raw audio) is streamed and played on one Web Audio timeline as it arrives, after a 0.7 s buffer, so sentences can never overlap and the page knows exactly when she stops.
+- **Live captions.** While you talk, your words appear under the question (the browser's own speech recognition, Chrome and Edge, display only); the transcript the interviewer actually uses replaces them when it arrives.
+- **Fallbacks.** Without Sarvam or Deepgram keys, transcription uses Groq Whisper (free); without Deepgram the voice is a female browser voice, or the text only.
 - **No storage.** Nothing is saved on the server; logs are downloaded by the user and read in the browser.
 
 ## Test bench and call review
@@ -64,6 +64,15 @@ The bench never tested what happens when the interviewer's voice comes out of la
 | A male robotic voice for "Meera" | No Sarvam key, so the browser's default Windows voice | Deepgram Aura-2 voice (female); browser fallback prefers a female voice; the interviewer has no personal name |
 | The report wrote "a 10% increase in retention" for a candidate who never answered | The model filled a gap with a number | Numbers the candidate never said are replaced with [your number] in code; "you did not answer" is said plainly |
 | All 4 camera flags were "voice without lips" | Her voice through the speakers | Fixed by the same echo rule |
+
+A second real test, after those fixes:
+
+| What happened | Cause | Fix |
+|---|---|---|
+| Two of her voices at once, with a lag, and her earlier question transcribed as an answer | One `<audio>` per sentence; a safety time limit moved on without stopping a slow sentence, so the next one played over it and the mic opened early | One Web Audio timeline for all her audio: nothing can overlap, and the mic stays closed until the last sample has played |
+| A male voice now and then | When a sentence's audio failed, the browser's default voice read it | One retry, then only a female browser voice, else the sentence is only shown on screen |
+| Stutter | Audio played as it arrived, only 0.1-0.3 s ahead of the download | 0.7 s buffer before playing, and again whenever playback catches up |
+| "Lips not moving" while the candidate was talking (movement 0.000-0.008) | Only the jaw was measured, over 2 s: little jaw movement, or "so...", looks still | The mouth score adds the lips, and the rule needs 2.5 s of speech in 3 s |
 
 ## What the first bench run found (14 Dec 2026)
 
@@ -124,8 +133,8 @@ Deploys to Vercel as is (static `public/` plus `api/` functions); set the same v
 - Groq's free tier, measured: 100 requests a day per model, 10 a minute and 8,000 tokens a minute on gpt-oss-120b. One interview is about 12 requests, so one key covers roughly 8 interviews a day on the big model and 8 more on the small one. `GROQ_API_KEY` takes several comma-separated keys and moves to the next when one is used up; when all are, the student is told so plainly.
 - A full bench run uses about 150 requests: run it with its own key, or one persona at a time. Keys from the same Groq account share one quota.
 - Camera checks: the face model (about 4 MB) loads during the greeting; on a slow first visit the first answer may go unchecked. A phone held by someone else, or a second person out of frame, is not caught. These are practice signals, not proof of cheating.
-- About 1.2 s of silence ends a turn, then transcription and the first sentence follow one after another (see the review page for measured waits).
 - With interrupting turned on and no headphones, echo can make the interviewer cut herself off.
-- Deepgram's voices are American; Sarvam's Indian voice is used when a Sarvam key is set.
+- Deepgram's voices are American; there is no Indian English voice on its list.
+- About 4 s from the end of an answer to her first word: 1.2 s of silence ends the turn, then about 1.1 s to transcribe, 0.5 s to the first sentence and 1.5 s to the first audio.
 - No rate limit per visitor yet; a public link can use up free credits.
 - The bench uses synthetic voices, which are cleaner than a real phone mic in a hostel room; real sessions on the review page are the check for that.

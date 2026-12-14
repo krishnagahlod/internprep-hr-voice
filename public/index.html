@@ -38,7 +38,7 @@
         <label class="check"><input id="camera" type="checkbox" checked> <span>Camera checks, like a proctored round: one face in view, lips moving when a voice is heard. The video stays on this device.</span></label>
         <label class="check"><input id="barge" type="checkbox"> <span>I'm wearing headphones (lets me interrupt by talking)</span></label>
         <button type="submit" class="primary">Start the interview</button>
-        <p class="fine">Chrome or Edge on a laptop works best. Your voice goes to speech and AI providers (Deepgram, Groq, Sarvam) to transcribe and reply; nothing is saved on our side. Practice only: feedback is AI-written.</p>
+        <p class="fine">Chrome or Edge on a laptop works best. Your voice goes to speech and AI providers (Groq, Deepgram, Sarvam) to transcribe and reply, and to your browser's speech recognition for live captions; nothing is saved on our side. Practice only: feedback is AI-written.</p>
       </form>
     </section>
 
@@ -48,27 +48,32 @@
         <ol id="progress" class="progress" aria-label="Interview progress"></ol>
         <span id="timer" class="timer" aria-label="Time in interview">00:00</span>
       </div>
-      <div class="tiles">
-        <div class="tile-box them">
-          <div id="orb" class="voice" data-state="idle" aria-hidden="true"><span></span><span></span><span></span></div>
-          <span class="name">AI interviewer</span>
+      <div class="stage">
+        <div class="tiles">
+          <div class="tile-box them">
+            <div id="orb" class="voice" data-state="idle" aria-hidden="true"><span></span><span></span><span></span></div>
+            <span class="name">AI interviewer</span>
+          </div>
+          <figure id="cam-box" class="tile-box you">
+            <span id="you-initial" class="initial" aria-hidden="true"></span>
+            <video id="cam" muted playsinline hidden aria-label="Your camera, checked on this device only"></video>
+            <figcaption><span id="you-name" class="name">You</span><span id="cam-status" class="cam-status" role="status" aria-live="polite"></span></figcaption>
+          </figure>
         </div>
-        <figure id="cam-box" class="tile-box you">
-          <span id="you-initial" class="initial" aria-hidden="true"></span>
-          <video id="cam" muted playsinline hidden aria-label="Your camera, checked on this device only"></video>
-          <figcaption><span id="you-name" class="name">You</span><span id="cam-status" class="cam-status" role="status" aria-live="polite"></span></figcaption>
-        </figure>
+        <aside id="log-panel" class="log-panel" aria-label="Transcript" hidden>
+          <ol id="transcript" class="transcript"></ol>
+        </aside>
       </div>
-      <p id="caption" class="caption" aria-live="polite"></p>
+      <div class="captions">
+        <p id="caption" class="caption" aria-live="polite"></p>
+        <p id="you-caption" class="you-caption" hidden></p>
+      </div>
       <p id="status" class="status" role="status" aria-live="polite">Getting the microphone ready…</p>
       <div class="controls">
         <button id="mute" type="button">Pause mic</button>
+        <button id="log-toggle" type="button" aria-expanded="false" aria-controls="log-panel">Transcript</button>
         <button id="end" type="button" class="end">End and get my report</button>
       </div>
-      <details class="log">
-        <summary>Transcript</summary>
-        <ol id="transcript" class="transcript" aria-label="Conversation"></ol>
-      </details>
     </section>
 
     <section id="report" class="card report" hidden>

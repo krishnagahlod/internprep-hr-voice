@@ -13,8 +13,11 @@ export const PROCTOR_KINDS = {
 // STILL_MOUTH from one real laptop webcam (14 Dec, /camera-check.html): lips still while a voice played gave
 // mouth movement 0.000, quiet 0.001, talking 0.039, so 0.01 sits well clear of both. The rule cannot tell a
 // roommate talking from audio played in, so it is a practice signal, not proof.
+// The second live test flagged the candidate's own speech (movement 0.000-0.008 in 2 s windows): some people talk
+// with little jaw movement, and "so..." or "umm" barely opens the mouth. So the score adds the lips (not only the jaw)
+// and the rule needs 2.5 s of speech in a 3 s window.
 // shortcut: one webcam, one person, a noisy room; re-check on phones and in dim light before trusting the flags.
-const SECOND_FACE_MS = 1000, MISSING_MS = 3000, LIP_WINDOW_MS = 2000, LIP_MIN_SPEECH_MS = 1500, STILL_MOUTH = 0.01, COOLDOWN_MS = 10000;
+const SECOND_FACE_MS = 1000, MISSING_MS = 3000, LIP_WINDOW_MS = 3000, LIP_MIN_SPEECH_MS = 2500, STILL_MOUTH = 0.01, COOLDOWN_MS = 10000;
 
 const std = (xs) => {
   const m = xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -74,6 +77,10 @@ export function makeProctor() {
   };
 }
 
+// How open and shaped the mouth is: the jaw plus the lips moving on their own.
+const MOUTH = ['jawOpen', 'mouthLowerDownLeft', 'mouthLowerDownRight', 'mouthUpperUpLeft', 'mouthUpperUpRight', 'mouthFunnel', 'mouthPucker'];
+export const mouthScore = (categories) => categories.reduce((a, c) => a + (MOUTH.includes(c.categoryName) ? c.score : 0), 0);
+
 // Browser side: camera, face tracker, and a loop feeding makeProctor. isSpeaking() says whether the candidate's
 // voice is being heard right now (and the interviewer is not talking). Returns {proctor, stop}.
 export async function startCamera(video, { isSpeaking, onEvent, onFaces }) {
@@ -95,7 +102,7 @@ export async function startCamera(video, { isSpeaking, onEvent, onFaces }) {
     const now = performance.now();
     const r = tracker.detectForVideo(video, now);
     const faces = r.faceLandmarks.length;
-    const jaw = r.faceBlendshapes[0]?.categories.find((c) => c.categoryName === 'jawOpen')?.score ?? 0;
+    const jaw = mouthScore(r.faceBlendshapes[0]?.categories ?? []);
     const speaking = isSpeaking();
     onFaces?.(faces, jaw, speaking);
     for (const e of proctor.sample({ t: now - t0, faces, jaw, speaking })) onEvent?.(e);

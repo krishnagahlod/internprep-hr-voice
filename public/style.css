@@ -44,8 +44,8 @@ button.primary:hover { background: #7c4def; }
 button.small { padding: .45rem .8rem; font-size: .85rem; }
 .row { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.5rem; }
 
-/* ---------- the call: an interview room ---------- */
-.room { background: var(--room); color: var(--room-text); border-radius: 22px; padding: 1rem clamp(.9rem, 3vw, 1.5rem) 1.25rem; }
+/* ---------- the call: a full-window interview room ---------- */
+.room { position: fixed; inset: 0; z-index: 10; background: var(--room); color: var(--room-text); display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; padding: .9rem clamp(.75rem, 2.5vw, 1.5rem) 1.1rem; }
 .room-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; font-size: .85rem; color: var(--room-muted); }
 .live { display: flex; align-items: center; gap: .5rem; font-weight: 600; color: var(--room-text); min-width: 0; }
 .live #role-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -56,22 +56,24 @@ button.small { padding: .45rem .8rem; font-size: .85rem; }
 .progress li.done { background: var(--violet); }
 .progress li.now { background: var(--room-text); }
 
-.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; margin: 1rem 0 0; }
-.tile-box { position: relative; margin: 0; aspect-ratio: 4 / 3; border-radius: 16px; background: var(--room-tile); display: grid; place-items: center; overflow: hidden; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow .25s; }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; min-height: 0; margin-top: .9rem; }
+.room.with-log .stage { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; min-height: 0; }
+.tile-box { position: relative; margin: 0; min-height: 0; border-radius: 16px; background: var(--room-tile); display: grid; place-items: center; overflow: hidden; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow .25s; }
 .room[data-state=speaking] .them { box-shadow: inset 0 0 0 2px var(--violet); }
 .room[data-state=hearing] .you { box-shadow: inset 0 0 0 2px var(--mint); }
-.tile-box .name, .you figcaption { position: absolute; left: .75rem; bottom: .65rem; font-size: .8rem; font-weight: 600; }
-.you figcaption { display: flex; gap: .5rem; align-items: center; }
+.tile-box .name, .you figcaption { position: absolute; left: .75rem; bottom: .65rem; right: .75rem; font-size: .8rem; font-weight: 600; }
+.you figcaption { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
 .you figcaption .name { position: static; }
 .you video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
-.initial { width: 34%; aspect-ratio: 1; border-radius: 50%; background: #2c4a4a; color: var(--mint); display: grid; place-items: center; font: 800 clamp(1.6rem, 5vw, 2.6rem) 'Cabinet Grotesk', Inter, sans-serif; }
+.initial { width: min(34%, 9rem); aspect-ratio: 1; border-radius: 50%; background: #2c4a4a; color: var(--mint); display: grid; place-items: center; font: 800 clamp(1.6rem, 5vw, 3rem) 'Cabinet Grotesk', Inter, sans-serif; }
 .cam-status:empty { display: none; }
 .cam-status { padding: .1rem .5rem; border-radius: 99px; background: rgba(21, 23, 42, .7); font-weight: 600; }
 .cam-status.ok { color: var(--mint); }
 .cam-status.warn { color: #fff; background: var(--danger); }
 
 /* the interviewer: a voice that ripples while she talks */
-.voice { position: relative; width: 30%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #c4b5fd, var(--violet) 55%, var(--indigo)); }
+.voice { position: relative; width: min(30%, 11rem); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #c4b5fd, var(--violet) 55%, var(--indigo)); }
 .voice span { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--violet); opacity: 0; }
 .voice[data-state=speaking] span { animation: ripple 1.8s ease-out infinite; }
 .voice[data-state=speaking] span:nth-child(2) { animation-delay: .6s; }
@@ -82,25 +84,29 @@ button.small { padding: .45rem .8rem; font-size: .85rem; }
 @keyframes think { to { opacity: .55; transform: scale(.94); } }
 @media (prefers-reduced-motion: reduce) { .voice, .voice span { animation: none !important; } }
 
-.caption { font-size: clamp(1.25rem, 2.6vw, 1.75rem); font-weight: 700; text-align: center; max-width: 36ch; margin: 1.4rem auto .6rem; min-height: 2.3em; text-wrap: balance; }
-.status { margin: 0; text-align: center; color: var(--room-muted); font-size: .9rem; min-height: 1.5em; }
-.room[data-state=hearing] .status { color: var(--mint); }
-.room[data-state=error] .status { color: #ff9ea1; }
-.controls { display: flex; justify-content: center; flex-wrap: wrap; gap: .6rem; margin-top: 1.1rem; }
-.room button { background: var(--room-raise); color: var(--room-text); border-color: transparent; }
-.room button:hover { background: #353a66; }
-.room button.end { background: var(--danger); color: #fff; }
-.room button.end:hover { background: #cf3a3f; }
-
-.log { margin-top: 1.1rem; border-top: 1px solid rgba(255, 255, 255, .08); padding-top: .75rem; font-size: .9rem; }
-.log summary { cursor: pointer; color: var(--room-muted); font-weight: 600; }
-.transcript { list-style: none; padding: 0; margin: .75rem 0 0; display: grid; gap: .5rem; max-height: 34vh; overflow-y: auto; }
-.transcript li { padding: .55rem .85rem; border-radius: 12px; max-width: 85%; }
+.log-panel { background: var(--room-tile); border-radius: 16px; padding: .9rem; overflow-y: auto; min-height: 0; }
+.transcript { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; font-size: .9rem; }
+.transcript li { padding: .55rem .8rem; border-radius: 12px; max-width: 92%; }
 .transcript .agent { background: rgba(139, 92, 246, .2); }
 .transcript .you { background: rgba(255, 255, 255, .07); justify-self: end; }
 
-@media (max-width: 560px) {
-  .tile-box { aspect-ratio: 3 / 4; }
+/* the question, and under it what the candidate is saying right now */
+.captions { display: grid; justify-items: center; gap: .5rem; margin: 1.1rem auto .4rem; max-width: 64rem; text-align: center; }
+.caption { font-size: clamp(1.25rem, 2.4vw, 1.9rem); font-weight: 700; max-width: 38ch; margin: 0; min-height: 1.2em; text-wrap: balance; }
+.you-caption { margin: 0; max-width: 60ch; color: var(--mint); font-size: clamp(.95rem, 1.5vw, 1.1rem); }
+.status { margin: 0; text-align: center; color: var(--room-muted); font-size: .9rem; min-height: 1.5em; }
+.room[data-state=error] .status { color: #ff9ea1; }
+.controls { display: flex; justify-content: center; flex-wrap: wrap; gap: .6rem; margin-top: .9rem; }
+.room button { background: var(--room-raise); color: var(--room-text); border-color: transparent; }
+.room button:hover { background: #353a66; }
+.room button[aria-expanded=true] { background: #353a66; box-shadow: inset 0 0 0 1px var(--violet); }
+.room button.end { background: var(--danger); color: #fff; }
+.room button.end:hover { background: #cf3a3f; }
+
+@media (max-width: 760px) {
+  .tiles { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .room.with-log .stage { grid-template-columns: minmax(0, 1fr); }
+  .room.with-log .tiles { display: none; }
   .progress li { width: 12px; }
 }
 

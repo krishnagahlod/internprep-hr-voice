@@ -127,64 +127,104 @@ function toWav(samples, rate = 16000) {
 }
 
 // ---------- speaking ----------
-// A queue of sentences. Each sentence's audio is fetched as soon as it is added, so the next one is ready
-// while the current one plays. Sarvam's voice when available, otherwise the browser's own.
+// The interviewer's voice: raw audio streamed from /api/tts and played on one Web Audio timeline. Each piece
+// plays as soon as it arrives, always after what is already scheduled, so two sentences can never overlap (they
+// did with one <audio> per sentence), and `end` says exactly when she stops, which keeps the mic closed until then.
+const RATE = 24000;   // api/tts.js asks Deepgram for 16-bit mono PCM at this rate
+let audioCtx = null;
+const ctx = () => (audioCtx ??= new AudioContext());   // first made inside the Start click, so sound is allowed
+
+// One retry, then the sentence is read by a female browser voice, or only shown on screen (a male fallback voice
+// in the middle of the round sounded broken in a live test).
+const fetchVoice = (text) => {
+  const get = () => fetch(`/api/tts?text=${encodeURIComponent(text.slice(0, 700))}`).then((r) => (r.ok ? r : null), () => null);
+  return get().then((r) => r ?? get());
+};
+
 function makeVoice({ onFirstSound, audible = false } = {}) {
-  const queue = [];
-  let closed = false, stopped = false, wake = () => {}, current = null, heard = false;
+  const queue = [], sources = new Set();
+  let closed = false, stopped = false, wake = () => {}, heard = false, end = 0;
+  const nap = (ms) => new Promise((r) => { wake = r; setTimeout(r, ms); });
   const v = {
-    playing: false,
     audible,   // from the first sound (or from the start, for the greeting) until the last sentence ends
-    say(text) {
-      // the server streams the audio, so a sentence can start before it is fully made; it is fetched as soon as
-      // it is queued, so the next one is ready while this one plays
-      queue.push(new Promise((ready) => {
-        const a = new Audio(`/api/tts?text=${encodeURIComponent(text.slice(0, 700))}`);
-        const give = (d) => { clearTimeout(timer); ready(d); };
-        const timer = setTimeout(() => give({ text }), 8000);   // no voice after 8 s: the browser reads it
-        a.oncanplay = () => give({ a, text });
-        a.onerror = () => give({ text });
-        a.preload = 'auto';
-      }));
+    get playing() { return ctx().currentTime < end || speechSynthesis.speaking; },
+    say(text) { queue.push({ text, res: fetchVoice(text) }); wake(); },   // fetched now: ready when its turn comes
+    end() { closed = true; wake(); },
+    stop() {
+      stopped = true;
+      for (const s of sources) s.stop();
+      end = 0;
+      speechSynthesis.cancel();
       wake();
     },
-    end() { closed = true; wake(); },
-    stop() { stopped = true; current?.(); wake(); },
   };
-  const playOne = (d) => new Promise((resolve) => {
-    current = resolve;
-    // a stalled stream (one live request hung for 129 s) or a missing onend must not freeze the call
-    setTimeout(resolve, 3000 + d.text.length * 120);
-    if (!heard) { heard = true; v.audible = true; onFirstSound?.(d.a ? 'server' : 'browser'); }
-    if (d.a) {
-      const { a } = d;
-      a.onended = a.onerror = resolve;
-      current = () => { a.pause(); resolve(); };
-      a.play().catch(resolve);
-    } else {
-      const u = new SpeechSynthesisUtterance(d.text);
-      u.lang = 'en-IN';
-      u.voice = femaleVoice();
-      u.onend = u.onerror = resolve;
-      current = () => { speechSynthesis.cancel(); resolve(); };
-      speechSynthesis.speak(u);
+  const first = (via) => { if (!heard) { heard = true; v.audible = true; onFirstSound?.(via); } };
+  // Deepgram sends audio about twice as fast as it plays, but unevenly at first: played as it came, playback ran
+  // only 0.1-0.3 s ahead and a slow moment made her stutter. So when nothing is queued, 0.7 s is gathered first.
+  const PREBUFFER_S = 0.7;
+  let carry = null, held = [], heldS = 0;   // carry: a chunk can end halfway through a 2-byte sample
+  const flush = () => {
+    for (const buf of held) {
+      const src = ctx().createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx().destination);
+      const at = Math.max(end, ctx().currentTime + 0.05);
+      src.start(at);
+      end = at + buf.duration;
+      sources.add(src);
+      src.onended = () => sources.delete(src);
     }
-  });
+    if (held.length) first('server');
+    held = [];
+    heldS = 0;
+  };
+  const schedule = (bytes) => {
+    if (carry) { const b = new Uint8Array(carry.length + bytes.length); b.set(carry); b.set(bytes, carry.length); bytes = b; carry = null; }
+    if (bytes.length % 2) { carry = bytes.slice(-1); bytes = bytes.subarray(0, bytes.length - 1); }
+    if (!bytes.length) return;
+    const pcm = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+    const buf = ctx().createBuffer(1, pcm.length, RATE);
+    buf.getChannelData(0).set(Float32Array.from(pcm, (x) => x / 32768));
+    held.push(buf);
+    heldS += buf.duration;
+    const starving = end < ctx().currentTime + 0.1;
+    if (!starving || heldS >= PREBUFFER_S) flush();
+  };
+  const speakOne = async ({ text, res }) => {
+    const r = await res;
+    if (stopped) return;
+    if (r) {
+      const reader = r.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read().catch(() => ({ done: true }));
+        if (stopped) { reader.cancel(); return; }
+        if (done) break;
+        schedule(value);
+      }
+      flush();   // a short sentence may never reach the pre-buffer
+      carry = null;
+      return;
+    }
+    const voice = femaleVoice();
+    if (!voice) return;   // the caption still shows it
+    while (!stopped && ctx().currentTime < end) await nap((end - ctx().currentTime) * 1000);
+    if (stopped) return;
+    first('browser');
+    await new Promise((done) => {
+      const u = new SpeechSynthesisUtterance(text);
+      Object.assign(u, { voice, lang: voice.lang, onend: done, onerror: done });
+      setTimeout(done, 3000 + text.length * 120);   // Chrome sometimes never fires onend
+      speechSynthesis.speak(u);
+    });
+  };
   v.done = (async () => {
     for (;;) {
       if (stopped) break;
-      if (queue.length) {
-        const d = await queue.shift();
-        if (stopped) break;
-        v.playing = true;
-        await playOne(d);
-        v.playing = false;
-        continue;
-      }
+      if (queue.length) { await speakOne(queue.shift()); continue; }
       if (closed) break;
       await new Promise((r) => { wake = r; });
     }
-    v.playing = false;
+    while (!stopped && ctx().currentTime < end) await nap((end - ctx().currentTime) * 1000 + 20);
     if (v.audible) { v.audible = false; S.quietAt = performance.now() + ECHO_TAIL_MS; }
   })();
   return v;
@@ -202,6 +242,30 @@ function stopSpeaking() {
   S.voice = null;
 }
 
+// What the candidate is saying, shown under the question. The browser's own speech recognition (Chrome, Edge)
+// gives words live while they talk; it is display only: the answer is what /api/stt hears, and that transcript
+// replaces the live words when it arrives.
+function showYou(text) {
+  $('you-caption').hidden = !text;
+  $('you-caption').textContent = text.length > 220 ? `…${text.slice(-220)}` : text;
+}
+
+function startCaptions() {
+  const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+  if (!Recognition) return;
+  const r = S.captions = new Recognition();
+  Object.assign(r, { lang: 'en-IN', continuous: true, interimResults: true });
+  r.onresult = (e) => {
+    // only while the voice detector hears the candidate: late results, or her voice from the speakers, are not them
+    if ($('call').dataset.state !== 'hearing' || S.retry || S.ended) return;
+    const live = Array.from(e.results, (x) => x[0].transcript).join(' ');
+    showYou(`${S.draft} ${live}`.replace(/\s+/g, ' ').trim());
+  };
+  r.onerror = (e) => { if (/not-allowed|service-not-allowed|language-not-supported/.test(e.error)) r.onend = null; };
+  r.onend = () => { try { r.start(); } catch { /* already restarting */ } };   // it stops itself after silence
+  try { r.start(); } catch { /* captions are optional */ }
+}
+
 // ---------- the conversation loop ----------
 async function interviewerTurn() {
   const mine = ++S.seq;
@@ -213,6 +277,8 @@ async function interviewerTurn() {
   const voice = S.voice = makeVoice({
     audible: !answer,   // the greeting: nothing the mic hears before it ends is an answer
     onFirstSound: (via) => {
+      showYou('');
+      S.captions?.abort();   // restarts fresh, so the next caption holds only the next answer
       entry.voice = via;
       entry.firstSoundMs = Math.round(performance.now() - t0);
       if (answer && S.speechEndAt) entry.waitMs = Math.round(performance.now() - S.speechEndAt);
@@ -250,6 +316,7 @@ async function interviewerTurn() {
   S.log.push(entry);
   voice.end();
   await voice.done;
+  S.captions?.abort();   // drop whatever it heard of her voice
   if (mine !== S.seq) return;   // interrupted
   S.voice = null;
   if (final.done) return finish();
@@ -280,6 +347,7 @@ async function onSegment(samples) {
     const open = S.draft ? $('transcript').lastElementChild : null;
     S.draft = `${S.draft} ${res.text}`.trim();
     if (open?.classList.contains('you')) open.textContent = S.draft; else addLine('you', S.draft);
+    showYou(S.draft);   // what was actually heard replaces the live caption
   }
   if (S.draft) interviewerTurn(); else listening();
 }
@@ -298,6 +366,8 @@ function onSpeechStart() {
 
 async function start(e) {
   e.preventDefault();
+  ctx().resume();               // inside the click, before any await: browsers allow sound from here on
+  speechSynthesis.getVoices();  // starts loading the fallback voices, which Chrome lists late
   Object.assign(S, { name: $('name').value.trim(), role: $('role').value.trim(), bargeIn: $('barge').checked });
   $('setup').hidden = true;
   $('call').hidden = false;
@@ -326,6 +396,7 @@ async function start(e) {
     console.error(err);
     return;
   }
+  startCaptions();
   if ($('camera').checked) startCameraChecks();   // not awaited: the face model loads during the greeting
   interviewerTurn();
 }
@@ -346,6 +417,7 @@ async function finish() {
   stopSpeaking();
   S.vad?.pause();
   S.cam?.stop();
+  if (S.captions) { S.captions.onend = null; S.captions.abort(); }
   renderCamera();
   $('call').hidden = true;
   $('report').hidden = false;
@@ -527,6 +599,12 @@ const sessionLog = () => ({
 $('setup-form').addEventListener('submit', start);
 $('mute').addEventListener('click', toggleMute);
 $('end').addEventListener('click', finish);
+$('log-toggle').addEventListener('click', () => {
+  const open = $('log-panel').hidden;
+  $('log-panel').hidden = !open;
+  $('call').classList.toggle('with-log', open);
+  $('log-toggle').setAttribute('aria-expanded', String(open));
+});
 $('again').addEventListener('click', () => location.reload());
 $('dl-report').addEventListener('click', () => download('hr-round-report.md', reportMarkdown(), 'text/markdown'));
 $('dl-log').addEventListener('click', () => download(`hr-round-session-${Date.now()}.json`, JSON.stringify(sessionLog(), null, 2), 'application/json'));

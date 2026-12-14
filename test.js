@@ -78,8 +78,8 @@ console.log('key checks passed');
 import { makeProctor } from './public/proctor.js';
 const run = (ms, f) => { const p = makeProctor(); for (let t = 0; t <= ms; t += 100) p.sample({ t, ...f(t) }); return p; };
 const kindsOf = (p) => p.events.map((e) => e.kind);
-assert.deepEqual(kindsOf(run(2500, () => ({ faces: 1, jaw: 0.1, speaking: true }))), ['voice-no-lips']);             // a photo, or someone else talking
-assert.deepEqual(kindsOf(run(2500, (t) => ({ faces: 1, jaw: t % 400 < 200 ? 0.05 : 0.35, speaking: true }))), []);  // lips moving with speech
+assert.deepEqual(kindsOf(run(3500, () => ({ faces: 1, jaw: 0.1, speaking: true }))), ['voice-no-lips']);             // a photo, or someone else talking
+assert.deepEqual(kindsOf(run(3500, (t) => ({ faces: 1, jaw: t % 400 < 200 ? 0.05 : 0.35, speaking: true }))), []);  // lips moving with speech
 assert.deepEqual(kindsOf(run(2500, () => ({ faces: 1, jaw: 0.1, speaking: false }))), []);                          // quiet and still is fine
 assert.deepEqual(kindsOf(run(5000, () => ({ faces: 2, jaw: 0.2, speaking: false }))), ['second-face']);             // once, not every sample
 assert.deepEqual(kindsOf(run(800, () => ({ faces: 2, jaw: 0.2, speaking: false }))), []);                           // a passing glitch is ignored
@@ -125,4 +125,7 @@ assert.equal(r1.answers[0].say_it_like_this, 'It led to a [your number] increase
 assert.deepEqual(kinds({ log: [{ who: 'interviewer', text: 'कृपया अपना परिचय दें।', step: { i: 1 } }] }), ['ended-early', 'not-english']);
 assert.equal(guessing([{ start: 0, end: 3, avg_logprob: -2.17 }]), true);
 assert.equal(guessing([{ start: 0, end: 3, avg_logprob: -0.07 }, { start: 3, end: 4, avg_logprob: -1.2 }]), false);
+assert.deepEqual(kindsOf(run(2400, () => ({ faces: 1, jaw: 0.1, speaking: true }))), []);   // a short "umm" with a still mouth is not flagged
+import { mouthScore } from './public/proctor.js';
+assert.equal(+mouthScore([{ categoryName: 'jawOpen', score: 0.1 }, { categoryName: 'mouthFunnel', score: 0.2 }, { categoryName: 'eyeBlinkLeft', score: 0.9 }]).toFixed(2), 0.3);
 console.log('echo, report number, Hindi reply and Whisper guess checks passed');
