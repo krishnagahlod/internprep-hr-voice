@@ -67,7 +67,7 @@ async function api(path, body) {
     body: audio ? body : JSON.stringify(body),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok && !data.fallback) throw new Error(data.error || `Something went wrong (${r.status}).`);
+  if (!r.ok && !data.fallback) throw Object.assign(new Error(data.error || `Something went wrong (${r.status}).`), { status: r.status });
   return data;
 }
 
@@ -82,7 +82,7 @@ async function streamChat(body, onSentence) {
     buf = lines.pop();
     for (const line of lines.filter(Boolean)) {
       const msg = JSON.parse(line);
-      if (msg.error) throw new Error(msg.error);
+      if (msg.error) throw Object.assign(new Error(msg.error), { quota: !!msg.quota });
       if (msg.s) onSentence(msg.s);
       if (msg.step) final = msg;
     }
@@ -308,6 +308,7 @@ async function interviewerTurn() {
     voice.stop();
     if (S.voice === voice) S.voice = null;
     line?.remove();
+    if (e.quota && mine === S.seq) return outOfCapacity();
     if (mine === S.seq) setStatus('error', `${e.message} Say your answer again, or end the interview.`);
     return;
   }
@@ -462,13 +463,55 @@ async function finish() {
   const answers = S.history.filter((m) => m.role === 'user').map((m) => m.content);
   S.stats = speechStats(answers, S.speechSec);
   renderStats(S.stats);
+  writeReport();
+}
+
+async function writeReport() {
+  $('verdict').textContent = 'Writing your report…';
+  $('answers').replaceChildren();
   try {
     S.report = await api('report', { name: S.name, role: S.role, history: S.history });
+    S.reportError = null;
     renderReport(S.report);
   } catch (e) {
     S.reportError = e.message;
-    $('verdict').textContent = e.message;
+    renderNoReport(e);
   }
+}
+
+// No report (capacity used up, or a failure): the answers are still shown, and the report can be tried again later.
+function renderNoReport(e) {
+  $('verdict').textContent = e.message;
+  $('strengths').closest('.two').hidden = true;
+  const pairs = S.history.flatMap((m, i) => (m.role === 'user' ? [[S.history[i - 1]?.content ?? '', m.content]] : []));
+  if (!pairs.length) return;
+  const note = el('div', 'row tight');
+  note.append(el('p', 'said', 'Your answers are below and in the session log.'));
+  if (e.status !== 400) note.append(button('Try the report again', 'primary', writeReport));   // 400: too short, trying again cannot help
+  $('answers').replaceChildren(note, ...pairs.map(([q, a]) => {
+    const card = el('article', 'answer');
+    card.append(el('h3', null, q), el('p', 'said', `You said: ${a}`));
+    return card;
+  }));
+}
+
+// The model's free capacity ran out mid-interview: she says so (the voice is a separate service), then the call ends
+// with everything said so far kept, instead of a dead call.
+async function outOfCapacity() {
+  if (S.draft) S.history = [...S.history, { role: 'user', content: S.draft }];   // the answer she could not reply to is kept
+  S.draft = '';
+  const text = S.history.some((m) => m.role === 'user')
+    ? "Sorry, I have to stop here: today's free interview capacity is used up. Your answers so far are on the next screen."
+    : "Sorry, today's free interview capacity is used up, so we cannot start. Please try again in a few hours.";
+  S.log.push({ at: new Date().toISOString(), who: 'interviewer', text, outOfCapacity: true });
+  $('caption').textContent = text;
+  setStatus('speaking', 'Ending the interview…');
+  const v = S.voice = makeVoice({ audible: true });
+  v.say(text);
+  v.end();
+  await v.done;
+  S.voice = null;
+  finish();
 }
 
 const cameraLog = () => (S.cam
@@ -583,6 +626,7 @@ const listOf = (items) => {
 
 function renderReport(r) {
   $('verdict').textContent = r.verdict;
+  $('strengths').closest('.two').hidden = false;
   $('answers').replaceChildren(...r.answers.map((a, i) => {
     const card = el('article', 'answer');
     const hearBtn = button('▶ Hear it', 'play', () => hear(a.say_it_like_this, hearBtn));
