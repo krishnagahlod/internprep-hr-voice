@@ -1,21 +1,20 @@
 // Text to speech: Sarvam's Indian voice when its key is set, else Deepgram's Aura-2 (no Indian English voice,
 // but a natural one; the browser's own voice was male and robotic in a live test). With neither, the browser speaks.
+// A GET with ?text= so the page can play it as an <audio> source: Deepgram's audio is passed through as it
+// arrives, so playback starts before the whole sentence is made (about 2 s per sentence when waited for in full).
 
-export async function POST(request) {
-  const text = (await request.json().catch(() => null))?.text;
-  if (typeof text !== 'string' || !text.trim() || text.length > 700) {
-    return Response.json({ error: 'Text is missing or too long.' }, { status: 400 });
-  }
-  const t0 = Date.now();
+export async function GET(request) {
+  const text = new URL(request.url).searchParams.get('text');
+  if (!text?.trim() || text.length > 700) return new Response('Text is missing or too long.', { status: 400 });
   for (const [provider, speak] of [['sarvam', sarvam], ['deepgram', deepgram]]) {
     if (!process.env[`${provider.toUpperCase()}_API_KEY`]) continue;
     try {
-      return Response.json({ audio: await speak(text), provider, ms: Date.now() - t0 });
+      return new Response(await speak(text), { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-Voice': provider } });
     } catch (e) {
       console.error('tts', provider, e.message);
     }
   }
-  return Response.json({ fallback: true }, { status: 503 });
+  return new Response('No voice available.', { status: 503 });
 }
 
 async function sarvam(text) {
@@ -28,7 +27,7 @@ async function sarvam(text) {
     }),
   });
   if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 300)}`);
-  return (await r.json()).audios[0];
+  return Buffer.from((await r.json()).audios[0], 'base64');
 }
 
 async function deepgram(text) {
@@ -38,5 +37,5 @@ async function deepgram(text) {
     body: JSON.stringify({ text }),
   });
   if (!r.ok) throw new Error(`${r.status}: ${(await r.text()).slice(0, 300)}`);
-  return Buffer.from(await r.arrayBuffer()).toString('base64');
+  return r.body;   // streamed through
 }

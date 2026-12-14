@@ -136,7 +136,16 @@ function makeVoice({ onFirstSound, audible = false } = {}) {
     playing: false,
     audible,   // from the first sound (or from the start, for the greeting) until the last sentence ends
     say(text) {
-      queue.push(api('tts', { text: text.slice(0, 700) }).catch(() => ({ fallback: true })).then((d) => ({ ...d, text })));
+      // the server streams the audio, so a sentence can start before it is fully made; it is fetched as soon as
+      // it is queued, so the next one is ready while this one plays
+      queue.push(new Promise((ready) => {
+        const a = new Audio(`/api/tts?text=${encodeURIComponent(text.slice(0, 700))}`);
+        const give = (d) => { clearTimeout(timer); ready(d); };
+        const timer = setTimeout(() => give({ text }), 8000);   // no voice after 8 s: the browser reads it
+        a.oncanplay = () => give({ a, text });
+        a.onerror = () => give({ text });
+        a.preload = 'auto';
+      }));
       wake();
     },
     end() { closed = true; wake(); },
@@ -144,9 +153,9 @@ function makeVoice({ onFirstSound, audible = false } = {}) {
   };
   const playOne = (d) => new Promise((resolve) => {
     current = resolve;
-    if (!heard) { heard = true; v.audible = true; onFirstSound?.(d.provider ?? 'browser'); }
-    if (d.audio) {
-      const a = new Audio(`data:audio/mpeg;base64,${d.audio}`);
+    if (!heard) { heard = true; v.audible = true; onFirstSound?.(d.a ? 'server' : 'browser'); }
+    if (d.a) {
+      const { a } = d;
       a.onended = a.onerror = resolve;
       current = () => { a.pause(); resolve(); };
       a.play().catch(resolve);
