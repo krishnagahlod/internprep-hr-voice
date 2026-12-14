@@ -9,6 +9,10 @@ const REDEMPTION_MS = 1200;   // silence that ends a turn; a longer pause is fin
 const ECHO_TAIL_MS = 500;
 const S = {
   name: '', role: '', bargeIn: false,   // interrupting by talking: only safe with headphones
+  // A pause is not always the end of an answer (a live test replied to 'So this project only'), so by default she
+  // waits for Done (or Space). manual false: she replies after a pause, as before.
+  manual: true, wantReply: false,
+  talking: false,             // the voice detector is hearing the candidate right now
   history: [],                // what the interviewer model sees: {role, content}
   step: { i: -1, f: 0, n: 0 }, // interview position, decided by the server
   draft: '',                  // the candidate's current answer, not yet replied to
@@ -19,6 +23,7 @@ const S = {
   startedAt: new Date().toISOString(),
   retry: null,                // {samples: [], onDone} while re-answering a question on the report
   cam: null, camError: null,  // camera checks (proctor.js), if turned on
+  capSkip: 0, capLen: 0,      // live-caption results already covered by the draft
   speechProb: 0,              // voice detector's latest "someone is speaking" probability
   quietAt: 0,                 // the interviewer's voice (and its echo) is gone after this time
 };
@@ -105,7 +110,8 @@ function renderProgress() {
     return li;
   }));
 }
-const listening = () => setStatus('listening', S.muted ? 'Mic paused.' : 'Your turn. Speak whenever you are ready.');
+const listening = () => setStatus('listening', S.muted ? 'Mic paused.'
+  : S.manual && S.draft ? 'Take your time. Press Done (or Space) when you have finished.' : 'Your turn. Speak whenever you are ready.');
 
 function addLine(who, text) {
   const li = el('li', who, text);
@@ -258,11 +264,12 @@ function startCaptions() {
   r.onresult = (e) => {
     // only while the voice detector hears the candidate: late results, or her voice from the speakers, are not them
     if ($('call').dataset.state !== 'hearing' || S.retry || S.ended) return;
-    const live = Array.from(e.results, (x) => x[0].transcript).join(' ');
+    S.capLen = e.results.length;
+    const live = Array.from(e.results).slice(S.capSkip).map((x) => x[0].transcript).join(' ');   // skip parts already in the draft
     showYou(`${S.draft} ${live}`.replace(/\s+/g, ' ').trim());
   };
   r.onerror = (e) => { if (/not-allowed|service-not-allowed|language-not-supported/.test(e.error)) r.onend = null; };
-  r.onend = () => { try { r.start(); } catch { /* already restarting */ } };   // it stops itself after silence
+  r.onend = () => { S.capSkip = S.capLen = 0; try { r.start(); } catch { /* already restarting */ } };   // it stops itself after silence
   try { r.start(); } catch { /* captions are optional */ }
 }
 
@@ -274,6 +281,7 @@ async function interviewerTurn() {
   const history = answer ? [...S.history, { role: 'user', content: answer }] : S.history;
   const t0 = performance.now();
   const entry = { at: new Date().toISOString(), who: 'interviewer' };
+  S.voice?.stop();   // never two replies at once
   const voice = S.voice = makeVoice({
     audible: !answer,   // the greeting: nothing the mic hears before it ends is an answer
     onFirstSound: (via) => {
@@ -298,6 +306,7 @@ async function interviewerTurn() {
     });
   } catch (e) {
     voice.stop();
+    if (S.voice === voice) S.voice = null;
     line?.remove();
     if (mine === S.seq) setStatus('error', `${e.message} Say your answer again, or end the interview.`);
     return;
@@ -308,6 +317,7 @@ async function interviewerTurn() {
     $('caption').textContent = S.history.findLast((m) => m.role === 'assistant')?.content ?? '';
     return;
   }
+  const before = { history: S.history, step: S.step };
   S.history = [...history, { role: 'assistant', content: final.reply }];
   S.draft = '';
   S.step = final.step;
@@ -317,7 +327,16 @@ async function interviewerTurn() {
   voice.end();
   await voice.done;
   S.captions?.abort();   // drop whatever it heard of her voice
-  if (mine !== S.seq) return;   // interrupted
+  if (mine !== S.seq) {   // interrupted
+    if (!entry.voice) {   // before her first sound: the candidate was still answering, so this reply never happened
+      Object.assign(S, before, { draft: `${answer} ${S.draft}`.trim() });
+      S.log.splice(S.log.indexOf(entry), 1);
+      line?.remove();
+      $('caption').textContent = S.history.findLast((m) => m.role === 'assistant')?.content ?? '';
+      renderProgress();
+    }
+    return;
+  }
   S.voice = null;
   if (final.done) return finish();
   if (!S.ended) listening();
@@ -330,7 +349,7 @@ async function onSegment(samples) {
   const seconds = samples.length / 16000;
   S.speechSec += seconds;
   S.speechEndAt = performance.now();
-  setStatus('thinking', 'Got it…');
+  if (!S.talking) setStatus('thinking', 'Got it…');
   let res;
   try {
     res = await api('stt', toWav(samples));
@@ -348,8 +367,22 @@ async function onSegment(samples) {
     S.draft = `${S.draft} ${res.text}`.trim();
     if (open?.classList.contains('you')) open.textContent = S.draft; else addLine('you', S.draft);
     showYou(S.draft);   // what was actually heard replaces the live caption
+    S.capSkip = S.capLen;
   }
-  if (S.draft) interviewerTurn(); else listening();
+  maybeReply();
+}
+
+// The one place that decides to reply: not while they are talking, and (by default) only after Done.
+function maybeReply() {
+  if (S.talking || S.ended || S.retry || S.voice) return;
+  if (S.draft && (S.wantReply || !S.manual)) { S.wantReply = false; interviewerTurn(); } else listening();
+}
+
+function done() {
+  if (S.ended || S.retry || S.voice || !S.vad) return;
+  S.wantReply = true;
+  S.sttQueue = S.sttQueue.then(maybeReply);   // after the parts still being transcribed; if still talking, the part's end replies
+  if (S.talking) setStatus('hearing', 'Got it. Finishing your last words…');
 }
 
 function onSpeechStart() {
@@ -359,16 +392,17 @@ function onSpeechStart() {
     const last = S.log.findLast((l) => l.who === 'interviewer');
     if (last && S.voice?.playing) last.interrupted = true;
   }
+  S.talking = true;
   stopSpeaking();
   S.seq++;   // any reply still being written is now stale
-  setStatus('hearing', 'Listening…');
+  setStatus('hearing', S.manual ? 'Listening… press Done (or Space) when you finish.' : 'Listening…');
 }
 
 async function start(e) {
   e.preventDefault();
   ctx().resume();               // inside the click, before any await: browsers allow sound from here on
   speechSynthesis.getVoices();  // starts loading the fallback voices, which Chrome lists late
-  Object.assign(S, { name: $('name').value.trim(), role: $('role').value.trim(), bargeIn: $('barge').checked });
+  Object.assign(S, { name: $('name').value.trim(), role: $('role').value.trim(), bargeIn: $('barge').checked, manual: $('manual').checked });
   $('setup').hidden = true;
   $('call').hidden = false;
   $('role-label').textContent = `HR round · ${S.role}`;
@@ -388,7 +422,8 @@ async function start(e) {
       submitUserSpeechOnPause: true,   // pausing (mute, Done) keeps what was already said
       onSpeechRealStart: onSpeechStart,
       onFrameProcessed: (p) => { S.speechProb = p.isSpeech; },
-      onSpeechEnd: (audio) => { S.sttQueue = S.sttQueue.then(() => onSegment(audio)); },   // keep parts in order
+      onSpeechEnd: (audio) => { S.talking = false; S.sttQueue = S.sttQueue.then(() => onSegment(audio)); },   // keep parts in order
+      onVADMisfire: () => { S.talking = false; },
     });
     S.vad.start();
   } catch (err) {
@@ -591,13 +626,19 @@ function reportMarkdown() {
 // Same shape as the test bench's sessions, so the review page reads both.
 const sessionLog = () => ({
   version: 1, source: 'browser', role: S.role, startedAt: S.startedAt, ua: navigator.userAgent,
-  redemptionMs: REDEMPTION_MS, bargeIn: S.bargeIn, speechSec: S.speechSec, stats: S.stats,
+  redemptionMs: REDEMPTION_MS, bargeIn: S.bargeIn, manual: S.manual, speechSec: S.speechSec, stats: S.stats,
   log: S.log, history: S.history, report: S.report, reportError: S.reportError, retries: S.retries ?? [],
   proctor: cameraLog(),
 });
 
 $('setup-form').addEventListener('submit', start);
 $('mute').addEventListener('click', toggleMute);
+$('done').addEventListener('click', done);
+document.addEventListener('keydown', (e) => {   // Space = Done, unless a button or field has focus (Space works those)
+  if (e.code !== 'Space' || e.repeat || $('call').hidden || e.target.closest('button, input, textarea')) return;
+  e.preventDefault();
+  done();
+});
 $('end').addEventListener('click', finish);
 $('log-toggle').addEventListener('click', () => {
   const open = $('log-panel').hidden;

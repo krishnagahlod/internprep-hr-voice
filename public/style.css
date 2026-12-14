@@ -101,6 +101,10 @@ button.small { padding: .45rem .8rem; font-size: .85rem; }
 .room button:hover { background: #353a66; }
 .room button[aria-expanded=true] { background: #353a66; box-shadow: inset 0 0 0 1px var(--violet); }
 .room button.end { background: var(--danger); color: #fff; }
+.room button.done { background: var(--mint); color: var(--ink); }
+.room button.done:hover { background: #3fdcb4; }
+.room button.done kbd { font: inherit; font-size: .75rem; font-weight: 500; padding: .05rem .4rem; margin-left: .35rem; border-radius: 5px; background: rgb(21 23 42 / .15); }
+.room:is([data-state=speaking], [data-state=thinking]) button.done { opacity: .45; }
 .room button.end:hover { background: #cf3a3f; }
 
 @media (max-width: 760px) {
