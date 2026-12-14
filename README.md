@@ -2,6 +2,8 @@
 
 A voice agent for practising a campus HR interview out loud, plus the tools to find where it goes wrong.
 
+**Try it:** https://internprep-hr-voice.vercel.app (Chrome or Edge on a laptop, headphones recommended) · call review: [/review.html](https://internprep-hr-voice.vercel.app/review.html) · camera calibration: [/camera-check.html](https://internprep-hr-voice.vercel.app/camera-check.html)
+
 **For the student:** you talk to Meera, an AI HR interviewer, in English, Hindi or a mix. She runs a real HR round (about 8 minutes, 7 topics, follow-ups when an answer is vague). At the end you get each answer rewritten in clean spoken English, built only from what you actually said, with a button to hear it and a button to **answer it again** and see what improved. Talk time, pace, share of Hindi and filler words are counted from your speech in code.
 
 **For whoever runs it:** every interview can be downloaded as a session log, and the **call review page** (`/review.html`) runs the same failure checks on real sessions and on the **test bench**: six simulated candidates (nervous Hinglish speaker, one-word answers, rambler, asks questions back, tries to break Meera, strong candidate) who go through the real pipeline with real synthetic speech, so transcription errors and invented facts in the report can be measured.
