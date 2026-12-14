@@ -37,6 +37,16 @@ Each simulated candidate has fixed background facts and a speaking style (`bench
 
 Checks (`public/checks.js`, shared by the bench and the review page): spoken control tags, comments on language or accent, invented facts or numbers in the report, transcription that lost the meaning, English words lost or written in Hindi script, repeated questions, two questions in one turn, replies over 50 words, waits over 2.5 s, praise, interruptions, interviews that ended early.
 
+## Camera checks (optional, on by default)
+
+Like a proctored interview, without recording anything. Google's MediaPipe face tracker runs in the browser about 10 times a second (`public/proctor.js`). Only events go into the report and the session log:
+
+- **Another face** in view for more than 1 s.
+- **Voice without lip movement:** the voice detector hears speech for 1.5 s or more (while Meera is silent) and the mouth score barely changes. This catches someone else answering, or audio played in.
+- **Face not visible** for more than 3 s.
+
+Tested in Chrome with fake camera feeds made from a still portrait: one face gives "face visible" and, while speech plays, "voice without lip movement" (mouth movement exactly 0.000, as a photo should); two copies side by side give "another face"; no face gives "face not visible", once per episode. The thresholds are first guesses: the session log records mouth movement while speaking and while silent, so they can be tuned on real webcams.
+
 ## What the first bench run found (14 Dec 2026)
 
 Six simulated interviews, 61 interviewer turns, Groq Whisper as the only transcription provider (open `/review.html` → "first run" for every turn).
@@ -63,6 +73,7 @@ The second run, to measure the fixes, ran out of quota: the free Groq key allows
 | `public/app.js` | Conversation loop: voice detection, joining paused answers, interrupting, sentence queue, report, re-answer |
 | `public/metrics.js` | Pace, Hindi share and filler words |
 | `public/checks.js`, `public/review.*` | Failure checks and the call review page |
+| `public/proctor.js` | Camera checks: rules (testable) and the in-browser face tracker loop |
 | `bench/` | Test bench and personas |
 | `test.js` | Self-checks: tag parsing, input checks, report cleaning, speech stats, failure checks |
 
@@ -80,6 +91,7 @@ Deploys to Vercel as is (static `public/` plus `api/` functions); set the same v
 
 - Groq's free tier, measured: 100 requests a day per model, 10 a minute and 8,000 tokens a minute on gpt-oss-120b. One interview is about 12 requests, so one key covers roughly 8 interviews a day on the big model and 8 more on the small one. `GROQ_API_KEY` takes several comma-separated keys and moves to the next when one is used up; when all are, the student is told so plainly.
 - A full bench run uses about 150 requests: run it with its own key, or one persona at a time.
+- Camera checks: the face model (about 4 MB) loads while Meera says hello; on a slow first visit the first answer may go unchecked. A phone held by someone else, or a second person out of frame, is not caught. These are practice signals, not proof of cheating.
 - About 1.2 s of silence ends a turn, then transcription and the first sentence follow one after another (see the review page for measured waits).
 - With interrupting on and no headphones, echo can make Meera cut herself off.
 - No rate limit per visitor yet; a public link can use up free credits.

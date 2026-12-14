@@ -33,6 +33,7 @@
           <option value="Core chemical engineer"><option value="Business consultant"><option value="Data analyst">
         </datalist>
         <label class="check"><input id="barge" type="checkbox" checked> Let me interrupt Meera by talking (turn off if she keeps cutting herself off on speakers)</label>
+        <label class="check"><input id="camera" type="checkbox" checked> Camera checks, like a proctored interview: one face in view, and your lips move when a voice is heard. The video stays on this device and is never recorded.</label>
         <button type="submit" class="primary">Start the interview</button>
       </form>
       <p class="fine">Use Chrome or Edge and headphones if you can. Your voice is sent to speech and AI providers (Sarvam, Deepgram, Groq) to transcribe and reply; nothing is saved on our side. Practice only: the feedback is AI-written.</p>
@@ -44,6 +45,10 @@
         <div id="orb" class="orb" data-state="idle" aria-hidden="true"></div>
         <p id="status" class="status" role="status" aria-live="polite">Getting the microphone ready…</p>
       </div>
+      <figure id="cam-box" class="cam" hidden>
+        <video id="cam" muted playsinline aria-label="Your camera, checked on this device only"></video>
+        <figcaption id="cam-status" role="status" aria-live="polite">Starting camera checks…</figcaption>
+      </figure>
       <ol id="transcript" class="transcript" aria-label="Conversation"></ol>
       <div class="row">
         <button id="mute" type="button">Pause mic</button>
@@ -60,6 +65,7 @@
         <div><h3>What worked</h3><ul id="strengths"></ul></div>
         <div><h3>Work on next</h3><ul id="work-on"></ul></div>
       </div>
+      <div id="camera-report" class="camera-report"></div>
       <div class="row">
         <button id="dl-report" type="button" class="primary">Download report</button>
         <button id="dl-log" type="button">Download session log</button>

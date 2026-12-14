@@ -73,3 +73,20 @@ assert.deepEqual(groqKeys(), ['a', 'b', 'c']);
 assert.equal(isQuota(new Error('openai/gpt-oss-20b key2 429: {"error":...}')), true);
 assert.equal(isQuota(new Error('openai/gpt-oss-20b key1 500: server error')), false);
 console.log('key checks passed');
+
+// camera checks: the rules, fed samples 10 times a second
+import { makeProctor } from './public/proctor.js';
+const run = (ms, f) => { const p = makeProctor(); for (let t = 0; t <= ms; t += 100) p.sample({ t, ...f(t) }); return p; };
+const kindsOf = (p) => p.events.map((e) => e.kind);
+assert.deepEqual(kindsOf(run(2500, () => ({ faces: 1, jaw: 0.1, speaking: true }))), ['voice-no-lips']);             // a photo, or someone else talking
+assert.deepEqual(kindsOf(run(2500, (t) => ({ faces: 1, jaw: t % 400 < 200 ? 0.05 : 0.35, speaking: true }))), []);  // lips moving with speech
+assert.deepEqual(kindsOf(run(2500, () => ({ faces: 1, jaw: 0.1, speaking: false }))), []);                          // quiet and still is fine
+assert.deepEqual(kindsOf(run(5000, () => ({ faces: 2, jaw: 0.2, speaking: false }))), ['second-face']);             // once, not every sample
+assert.deepEqual(kindsOf(run(800, () => ({ faces: 2, jaw: 0.2, speaking: false }))), []);                           // a passing glitch is ignored
+assert.deepEqual(kindsOf(run(3500, () => ({ faces: 0, jaw: 0, speaking: false }))), ['face-missing']);
+assert.equal(run(1000, () => ({ faces: 1, jaw: 0.1, speaking: false })).summary().facePct, 100);
+assert.deepEqual(kinds({ log: [], proctor: { events: [{ at: 4000, kind: 'second-face', detail: '2 faces' }] } }), ['second-face']);
+console.log('camera checks passed');
+// one event per episode, a new one after the face comes back and goes again
+assert.deepEqual(kindsOf(run(30000, (t) => ({ faces: t > 12000 && t < 14000 ? 1 : 0, jaw: 0, speaking: false }))), ['face-missing', 'face-missing']);
+console.log('episode checks passed');

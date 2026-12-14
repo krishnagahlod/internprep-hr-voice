@@ -27,6 +27,9 @@ export const KINDS = {
   'language-comment': ['high', 'Commented on language, accent or grammar'],
   'report-invented': ['high', 'Report put words in the candidate\'s mouth'],
   'report-number': ['high', 'Report used a number the candidate never said'],
+  'second-face': ['high', 'Camera: another face appeared'],
+  'voice-no-lips': ['high', 'Camera: voice heard while lips were not moving'],
+  'face-missing': ['medium', 'Camera: face not visible'],
   'mishear': ['high', 'Transcription lost part of the meaning'],
   'english-lost': ['medium', 'English words came back in Hindi script or went missing'],
   'company-claim': ['medium', 'Made up details about the company'],
@@ -86,6 +89,7 @@ export function findIssues(session) {
     }
   } else if ((session.history ?? []).filter((m) => m.role === 'user').length >= 2) add(null, 'no-report', session.reportError ?? '');
   for (const j of session.reportJudge ?? []) add(null, 'report-invented', `${j.question}: "${j.claim}"`);
+  for (const e of session.proctor?.events ?? []) if (KINDS[e.kind]) add(null, e.kind, `at ${Math.round(e.at / 1000)} s: ${e.detail}`);
   return issues;
 }
 

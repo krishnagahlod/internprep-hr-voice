@@ -93,3 +93,11 @@ th { color: var(--muted); font-weight: 600; }
 .issue { font-size: .8rem; margin: .15rem 0; }
 .session h3 { margin: 0; }
 details { margin-top: .75rem; font-size: .85rem; }
+
+.cam { position: relative; width: 168px; margin: 0 auto 1rem; }
+.cam video { width: 168px; height: 126px; object-fit: cover; border-radius: 12px; background: var(--ink); transform: scaleX(-1); display: block; }
+.cam figcaption { font-size: .75rem; text-align: center; margin-top: .3rem; font-weight: 600; }
+.cam figcaption.ok { color: #0e8f72; }
+.cam figcaption.warn { color: #b42318; }
+.camera-report { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
+.camera-report ul { padding-left: 1.1rem; }

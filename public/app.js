@@ -1,4 +1,5 @@
 import { speechStats } from './metrics.js';
+import { startCamera, PROCTOR_KINDS } from './proctor.js';
 
 const $ = (id) => document.getElementById(id);
 const REDEMPTION_MS = 1200;   // silence that ends a turn; a longer pause is fine, the parts are joined
@@ -13,7 +14,37 @@ const S = {
   speechSec: 0, sttQueue: Promise.resolve(), log: [], report: null, reportError: null, stats: null,
   startedAt: new Date().toISOString(),
   retry: null,                // {samples: [], onDone} while re-answering a question on the report
+  cam: null, camError: null,  // camera checks (proctor.js), if turned on
+  speechProb: 0,              // voice detector's latest "someone is speaking" probability
 };
+
+const clock = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+
+function startCameraChecks() {
+  $('cam-box').hidden = false;
+  let warnUntil = 0;
+  startCamera($('cam'), {
+    isSpeaking: () => S.speechProb > 0.6 && !S.voice?.playing,   // Meera's voice from the speakers is not the candidate
+    onFaces: (n) => {
+      if (performance.now() < warnUntil) return;
+      $('cam-status').textContent = n === 1 ? 'Face visible' : n === 0 ? 'Face not visible' : `${n} faces in view`;
+      $('cam-status').className = n === 1 ? 'ok' : 'warn';
+    },
+    onEvent: (e) => {
+      warnUntil = performance.now() + 4000;
+      $('cam-status').textContent = PROCTOR_KINDS[e.kind];
+      $('cam-status').className = 'warn';
+    },
+  }).then((c) => {
+    if (S.ended) return c.stop();
+    S.cam = c;
+  }).catch((err) => {
+    S.camError = err.name === 'NotAllowedError' ? 'camera permission denied' : err.message;
+    $('cam-status').textContent = 'Camera checks are off: no camera access.';
+    $('cam-status').className = 'warn';
+    console.error(err);
+  });
+}
 
 // ---------- small helpers ----------
 async function api(path, body) {
@@ -239,6 +270,7 @@ async function start(e) {
       minSpeechMs: 300,
       submitUserSpeechOnPause: true,   // pausing (mute, Done) keeps what was already said
       onSpeechRealStart: onSpeechStart,
+      onFrameProcessed: (p) => { S.speechProb = p.isSpeech; },
       onSpeechEnd: (audio) => { S.sttQueue = S.sttQueue.then(() => onSegment(audio)); },   // keep parts in order
     });
     S.vad.start();
@@ -247,6 +279,7 @@ async function start(e) {
     console.error(err);
     return;
   }
+  if ($('camera').checked) startCameraChecks();   // not awaited: the face model loads while Meera says hello
   interviewerTurn();
 }
 
@@ -264,6 +297,8 @@ async function finish() {
   S.seq++;
   stopSpeaking();
   S.vad?.pause();
+  S.cam?.stop();
+  renderCamera();
   $('call').hidden = true;
   $('report').hidden = false;
   const answers = S.history.filter((m) => m.role === 'user').map((m) => m.content);
@@ -276,6 +311,29 @@ async function finish() {
     S.reportError = e.message;
     $('verdict').textContent = e.message;
   }
+}
+
+const cameraLog = () => (S.cam
+  ? { on: true, events: S.cam.proctor.events, summary: S.cam.proctor.summary() }
+  : { on: false, error: S.camError });
+
+function renderCamera() {
+  const c = cameraLog();
+  const box = $('camera-report');
+  if (!c.on) {
+    box.replaceChildren(el('h3', null, 'Camera checks'), el('p', 'fine', c.error ? `Off: ${c.error}.` : 'Off for this interview.'));
+    return;
+  }
+  const s = c.summary;
+  box.replaceChildren(
+    el('h3', null, 'Camera checks'),
+    el('p', 'fine', `Your face was visible ${s.facePct}% of the time. Checked on this device only; no video was recorded or uploaded.`),
+    ...(c.events.length
+      ? [listOf(c.events.map((e) => `${clock(e.at)} · ${PROCTOR_KINDS[e.kind]} (${e.detail})`))]
+      : [el('p', null, s.mouthMoveSpeaking == null
+        ? 'No other face seen. The lip check did not get enough speech with your face in view to say anything.'
+        : 'Nothing unusual: no other face seen, and your lips moved when a voice was heard.')]),
+  );
 }
 
 function renderStats(s) {
@@ -402,6 +460,10 @@ function reportMarkdown() {
     r.answers.forEach((a, i) => lines.push(`## ${i + 1}. ${a.question}`, '', `You said: ${a.you_said}`, '', `**Say it like this:** ${a.say_it_like_this}`, '', `Tip: ${a.tip}`, ''));
     lines.push('## What worked', ...r.strengths.map((t) => `- ${t}`), '', '## Work on next', ...r.work_on.map((t) => `- ${t}`), '');
   }
+  const c = cameraLog();
+  lines.push('## Camera checks', c.on
+    ? `Face visible ${c.summary.facePct}% of the time.${c.events.map((e) => `\n- ${clock(e.at)} ${PROCTOR_KINDS[e.kind]} (${e.detail})`).join('')}`
+    : 'Off.', '');
   lines.push('## Transcript', ...S.history.map((m) => `**${m.role === 'assistant' ? 'Meera' : S.name}:** ${m.content}`));
   return lines.join('\n');
 }
@@ -411,6 +473,7 @@ const sessionLog = () => ({
   version: 1, source: 'browser', role: S.role, startedAt: S.startedAt, ua: navigator.userAgent,
   redemptionMs: REDEMPTION_MS, bargeIn: S.bargeIn, speechSec: S.speechSec, stats: S.stats,
   log: S.log, history: S.history, report: S.report, reportError: S.reportError, retries: S.retries ?? [],
+  proctor: cameraLog(),
 });
 
 $('setup-form').addEventListener('submit', start);
