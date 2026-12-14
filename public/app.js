@@ -1,10 +1,14 @@
 import { speechStats } from './metrics.js';
 import { startCamera, PROCTOR_KINDS } from './proctor.js';
+import { isEcho } from './checks.js';
 
 const $ = (id) => document.getElementById(id);
 const REDEMPTION_MS = 1200;   // silence that ends a turn; a longer pause is fine, the parts are joined
+// On laptop speakers the mic hears the interviewer (a live test transcribed 32 s of her own question as the answer
+// and cut her off mid-sentence), so speech that starts while she is audible, or this long after, is dropped.
+const ECHO_TAIL_MS = 500;
 const S = {
-  name: '', role: '', bargeIn: true,
+  name: '', role: '', bargeIn: false,   // interrupting by talking: only safe with headphones
   history: [],                // what the interviewer model sees: {role, content}
   step: { i: -1, f: 0, n: 0 }, // interview position, decided by the server
   draft: '',                  // the candidate's current answer, not yet replied to
@@ -16,32 +20,35 @@ const S = {
   retry: null,                // {samples: [], onDone} while re-answering a question on the report
   cam: null, camError: null,  // camera checks (proctor.js), if turned on
   speechProb: 0,              // voice detector's latest "someone is speaking" probability
+  quietAt: 0,                 // the interviewer's voice (and its echo) is gone after this time
 };
+const interviewerAudible = () => S.voice?.audible || performance.now() < S.quietAt;
 
 const clock = (ms) => `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 
 function startCameraChecks() {
-  $('cam-box').hidden = false;
+  $('cam').hidden = false;
   let warnUntil = 0;
   startCamera($('cam'), {
-    isSpeaking: () => S.speechProb > 0.6 && !S.voice?.playing,   // Meera's voice from the speakers is not the candidate
+    isSpeaking: () => S.speechProb > 0.6 && !interviewerAudible(),   // the interviewer's voice from the speakers is not the candidate
     onFaces: (n) => {
       if (performance.now() < warnUntil) return;
       $('cam-status').textContent = n === 1 ? 'Face visible' : n === 0 ? 'Face not visible' : `${n} faces in view`;
-      $('cam-status').className = n === 1 ? 'ok' : 'warn';
+      $('cam-status').className = `cam-status ${n === 1 ? 'ok' : 'warn'}`;
     },
     onEvent: (e) => {
       warnUntil = performance.now() + 4000;
       $('cam-status').textContent = PROCTOR_KINDS[e.kind];
-      $('cam-status').className = 'warn';
+      $('cam-status').className = 'cam-status warn';
     },
   }).then((c) => {
     if (S.ended) return c.stop();
     S.cam = c;
   }).catch((err) => {
     S.camError = err.name === 'NotAllowedError' ? 'camera permission denied' : err.message;
-    $('cam-status').textContent = 'Camera checks are off: no camera access.';
-    $('cam-status').className = 'warn';
+    $('cam').hidden = true;
+    $('cam-status').textContent = 'Camera off';
+    $('cam-status').className = 'cam-status warn';
     console.error(err);
   });
 }
@@ -87,8 +94,16 @@ function el(tag, cls, text) {
 }
 
 function setStatus(state, text) {
-  $('orb').dataset.state = state;
+  $('orb').dataset.state = $('call').dataset.state = state;
   $('status').textContent = text;
+}
+const TOPIC_COUNT = 7;   // lib/interview.js TOPICS
+function renderProgress() {
+  $('progress').replaceChildren(...Array.from({ length: TOPIC_COUNT }, (_, i) => {
+    const li = el('li', i < S.step.i ? 'done' : i === S.step.i ? 'now' : '');
+    li.title = `Question ${i + 1} of ${TOPIC_COUNT}`;
+    return li;
+  }));
 }
 const listening = () => setStatus('listening', S.muted ? 'Mic paused.' : 'Your turn. Speak whenever you are ready.');
 
@@ -114,11 +129,12 @@ function toWav(samples, rate = 16000) {
 // ---------- speaking ----------
 // A queue of sentences. Each sentence's audio is fetched as soon as it is added, so the next one is ready
 // while the current one plays. Sarvam's voice when available, otherwise the browser's own.
-function makeVoice({ onFirstSound } = {}) {
+function makeVoice({ onFirstSound, audible = false } = {}) {
   const queue = [];
   let closed = false, stopped = false, wake = () => {}, current = null, heard = false;
   const v = {
     playing: false,
+    audible,   // from the first sound (or from the start, for the greeting) until the last sentence ends
     say(text) {
       queue.push(api('tts', { text: text.slice(0, 700) }).catch(() => ({ fallback: true })).then((d) => ({ ...d, text })));
       wake();
@@ -128,7 +144,7 @@ function makeVoice({ onFirstSound } = {}) {
   };
   const playOne = (d) => new Promise((resolve) => {
     current = resolve;
-    if (!heard) { heard = true; onFirstSound?.(d.audio ? 'sarvam' : 'browser'); }
+    if (!heard) { heard = true; v.audible = true; onFirstSound?.(d.provider ?? 'browser'); }
     if (d.audio) {
       const a = new Audio(`data:audio/mpeg;base64,${d.audio}`);
       a.onended = a.onerror = resolve;
@@ -137,6 +153,7 @@ function makeVoice({ onFirstSound } = {}) {
     } else {
       const u = new SpeechSynthesisUtterance(d.text);
       u.lang = 'en-IN';
+      u.voice = femaleVoice();
       u.onend = u.onerror = resolve;
       setTimeout(resolve, 2000 + d.text.length * 90);   // Chrome sometimes never fires onend; do not hang the call
       current = () => { speechSynthesis.cancel(); resolve(); };
@@ -158,9 +175,17 @@ function makeVoice({ onFirstSound } = {}) {
       await new Promise((r) => { wake = r; });
     }
     v.playing = false;
+    if (v.audible) { v.audible = false; S.quietAt = performance.now() + ECHO_TAIL_MS; }
   })();
   return v;
 }
+
+// The interviewer is a woman's voice everywhere; the browser default on Windows is often male.
+const femaleVoice = () => {
+  const vs = speechSynthesis.getVoices();
+  return vs.find((v) => /^en-IN/i.test(v.lang) && /heera|neerja|female/i.test(v.name))
+    ?? vs.find((v) => /^en/i.test(v.lang) && /heera|neerja|zira|aria|jenny|samantha|female/i.test(v.name)) ?? null;
+};
 
 function stopSpeaking() {
   S.voice?.stop();
@@ -170,12 +195,13 @@ function stopSpeaking() {
 // ---------- the conversation loop ----------
 async function interviewerTurn() {
   const mine = ++S.seq;
-  setStatus('thinking', 'Meera is thinking…');
+  setStatus('thinking', 'Thinking…');
   const answer = S.draft.trim();
   const history = answer ? [...S.history, { role: 'user', content: answer }] : S.history;
   const t0 = performance.now();
   const entry = { at: new Date().toISOString(), who: 'interviewer' };
   const voice = S.voice = makeVoice({
+    audible: !answer,   // the greeting: nothing the mic hears before it ends is an answer
     onFirstSound: (via) => {
       entry.voice = via;
       entry.firstSoundMs = Math.round(performance.now() - t0);
@@ -188,9 +214,10 @@ async function interviewerTurn() {
       if (mine !== S.seq) return;
       if (!line) {
         line = addLine('agent', '');
-        setStatus('speaking', S.bargeIn ? 'Meera is speaking. Just start talking to interrupt.' : 'Meera is speaking…');
+        setStatus('speaking', S.bargeIn ? 'Speaking. Start talking to interrupt.' : 'Speaking… answer when she finishes.');
       }
       line.textContent = `${line.textContent} ${sentence}`.trim();
+      $('caption').textContent = line.textContent;
       voice.say(sentence);
     });
   } catch (e) {
@@ -202,11 +229,13 @@ async function interviewerTurn() {
   if (mine !== S.seq || S.ended) {   // the candidate kept talking: a newer turn will answer all of it
     voice.stop();
     line?.remove();
+    $('caption').textContent = S.history.findLast((m) => m.role === 'assistant')?.content ?? '';
     return;
   }
   S.history = [...history, { role: 'assistant', content: final.reply }];
   S.draft = '';
   S.step = final.step;
+  renderProgress();
   Object.assign(entry, { text: final.reply, model: final.model, llmMs: final.ms, step: final.step });
   S.log.push(entry);
   voice.end();
@@ -220,7 +249,7 @@ async function interviewerTurn() {
 async function onSegment(samples) {
   if (S.retry) { S.retry.samples.push(samples); return; }
   if (S.ended) return;
-  if (S.ignoreSegment) { S.ignoreSegment = false; return; }   // heard during Meera's turn with interrupting turned off
+  if (S.ignoreSegment) { S.ignoreSegment = false; return; }   // started while the interviewer was audible
   const seconds = samples.length / 16000;
   S.speechSec += seconds;
   S.speechEndAt = performance.now();
@@ -234,6 +263,8 @@ async function onSegment(samples) {
     return;
   }
   S.log.push({ at: new Date().toISOString(), who: 'candidate', text: res.text, stt: res.provider, sttMs: res.ms, audioSec: +seconds.toFixed(1) });
+  const asked = S.history.findLast((m) => m.role === 'assistant')?.content ?? '';
+  if (isEcho(res.text, asked)) { S.log.at(-1).echo = res.text; res.text = ''; }   // her own words, heard through the speakers
   if (res.text) {
     // a pause in the middle of an answer: join it to the earlier part instead of starting a new answer
     const open = S.draft ? $('transcript').lastElementChild : null;
@@ -245,10 +276,10 @@ async function onSegment(samples) {
 
 function onSpeechStart() {
   if (S.retry || S.ended) return;
-  if (S.voice?.playing) {
+  if (interviewerAudible()) {
     if (!S.bargeIn) { S.ignoreSegment = true; return; }
     const last = S.log.findLast((l) => l.who === 'interviewer');
-    if (last) last.interrupted = true;
+    if (last && S.voice?.playing) last.interrupted = true;
   }
   stopSpeaking();
   S.seq++;   // any reply still being written is now stale
@@ -260,6 +291,12 @@ async function start(e) {
   Object.assign(S, { name: $('name').value.trim(), role: $('role').value.trim(), bargeIn: $('barge').checked });
   $('setup').hidden = true;
   $('call').hidden = false;
+  $('role-label').textContent = `HR round · ${S.role}`;
+  $('you-name').textContent = S.name;
+  $('you-initial').textContent = S.name.charAt(0).toUpperCase();
+  renderProgress();
+  const t0 = Date.now();
+  S.timer = setInterval(() => { $('timer').textContent = clock(Date.now() - t0); }, 1000);
   try {
     S.vad = await vad.MicVAD.new({
       model: 'v5',
@@ -279,7 +316,7 @@ async function start(e) {
     console.error(err);
     return;
   }
-  if ($('camera').checked) startCameraChecks();   // not awaited: the face model loads while Meera says hello
+  if ($('camera').checked) startCameraChecks();   // not awaited: the face model loads during the greeting
   interviewerTurn();
 }
 
@@ -294,6 +331,7 @@ function toggleMute() {
 async function finish() {
   if (S.ended) return;
   S.ended = true;
+  clearInterval(S.timer);
   S.seq++;
   stopSpeaking();
   S.vad?.pause();
@@ -464,7 +502,7 @@ function reportMarkdown() {
   lines.push('## Camera checks', c.on
     ? `Face visible ${c.summary.facePct}% of the time.${c.events.map((e) => `\n- ${clock(e.at)} ${PROCTOR_KINDS[e.kind]} (${e.detail})`).join('')}`
     : 'Off.', '');
-  lines.push('## Transcript', ...S.history.map((m) => `**${m.role === 'assistant' ? 'Meera' : S.name}:** ${m.content}`));
+  lines.push('## Transcript', ...S.history.map((m) => `**${m.role === 'assistant' ? 'Interviewer' : S.name}:** ${m.content}`));
   return lines.join('\n');
 }
 

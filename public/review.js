@@ -89,7 +89,7 @@ function sessionCard(s) {
       : `${t.stt ?? ''} ${sec(t.sttMs)} · ${t.audioSec ?? '–'} s audio`;
     const flags = el('div');
     flags.append(...(byTurn[n] ?? []).map((i) => el('div', `issue ${i.severity}`, `${KINDS[i.kind][1]}${i.detail ? `: ${i.detail}` : ''}`)));
-    return [String(n + 1), t.who === 'interviewer' ? 'Meera' : 'Candidate', text, timing, flags];
+    return [String(n + 1), t.who === 'interviewer' ? 'Interviewer' : 'Candidate', text, timing, flags];
   })));
   if (s.report?.answers) {
     const d = el('details');

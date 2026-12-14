@@ -74,7 +74,16 @@ async function whisperWith(key, audio) {
     // a style sample: without it, Whisper writes English words said in a Hindi sentence in Devanagari
     // ("इंटर्नशिप"), which breaks the Hindi-share count and English terms in the report. The terms in it are
     // ones the test bench saw misheard (Kanban as "kamban", spaCy as "Spacey").
-    body: form(audio, { model: 'whisper-large-v3-turbo', response_format: 'json', prompt: 'मैंने internship में daily production के Excel reports बनाए, और project में Python, SQL, Power BI dashboard, Kanban board और spaCy use किया।' }),
+    body: form(audio, { model: 'whisper-large-v3-turbo', response_format: 'verbose_json', prompt: 'मैंने internship में daily production के Excel reports बनाए, और project में Python, SQL, Power BI dashboard, Kanban board और spaCy use किया।' }),
   });
-  return (await check(r)).text ?? '';
+  const j = await check(r);
+  return guessing(j.segments) ? '' : j.text ?? '';
 }
+
+// Whisper makes up words from noise and echo ("अधिया वुटारी काथी" in a live test). Its average log-probability
+// was -0.07 on clear speech and -2.17 on such output (Groq's no_speech_prob is always 0, so it cannot be used).
+// shortcut: threshold from a handful of samples; move it if real noisy-room answers get dropped.
+export const guessing = (segments = []) => {
+  const secs = segments.reduce((a, s) => a + (s.end - s.start), 0);
+  return secs > 0 && segments.reduce((a, s) => a + s.avg_logprob * (s.end - s.start), 0) / secs < -0.8;
+};

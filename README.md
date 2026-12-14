@@ -4,9 +4,9 @@ A voice agent for practising a campus HR interview out loud, plus the tools to f
 
 **Try it:** https://internprep-hr-voice.vercel.app (Chrome or Edge on a laptop, headphones recommended) · call review: [/review.html](https://internprep-hr-voice.vercel.app/review.html) · camera calibration: [/camera-check.html](https://internprep-hr-voice.vercel.app/camera-check.html)
 
-**For the student:** you talk to Meera, an AI HR interviewer, in English, Hindi or a mix. She runs a real HR round (about 8 minutes, 7 topics, follow-ups when an answer is vague). At the end you get each answer rewritten in clean spoken English, built only from what you actually said, with a button to hear it and a button to **answer it again** and see what improved. Talk time, pace, share of Hindi and filler words are counted from your speech in code.
+**For the student:** you talk to an AI HR interviewer, in English, Hindi or a mix. It runs a real HR round (about 8 minutes, 7 topics, follow-ups when an answer is vague). At the end you get each answer rewritten in clean spoken English, built only from what you actually said, with a button to hear it and a button to **answer it again** and see what improved. Talk time, pace, share of Hindi and filler words are counted from your speech in code.
 
-**For whoever runs it:** every interview can be downloaded as a session log, and the **call review page** (`/review.html`) runs the same failure checks on real sessions and on the **test bench**: six simulated candidates (nervous Hinglish speaker, one-word answers, rambler, asks questions back, tries to break Meera, strong candidate) who go through the real pipeline with real synthetic speech, so transcription errors and invented facts in the report can be measured.
+**For whoever runs it:** every interview can be downloaded as a session log, and the **call review page** (`/review.html`) runs the same failure checks on real sessions and on the **test bench**: six simulated candidates (nervous Hinglish speaker, one-word answers, rambler, asks questions back, tries to break the interviewer, strong candidate) who go through the real pipeline with real synthetic speech, so transcription errors and invented facts in the report can be measured.
 
 Built as a standalone piece that will be added to [InternPrep AI](https://internprep-ai.golash.in), a mock-interview platform for campus placements.
 
@@ -22,7 +22,7 @@ browser mic ─▶ Silero VAD ─▶ /api/stt ─────────▶ /ap
 end of round ─▶ /api/report (JSON) + speech stats in code ─▶ report ─▶ /api/retry per re-answered question
 ```
 
-- **Turn-taking.** If you pause mid-answer and keep talking, the parts are joined and any reply already being written is dropped. Talking while Meera speaks interrupts her (switch it off if she hears herself on speakers).
+- **Turn-taking.** If you pause mid-answer and keep talking, the parts are joined and any reply already being written is dropped. Speech that starts while the interviewer is speaking (or within 0.5 s after) is ignored, so laptop speakers cannot feed her own voice back as an answer; with headphones you can turn on interrupting by talking. A transcript that is mostly her last line is dropped too.
 - **The interview plan is in code.** `lib/interview.js` holds the topics. The model only writes the words and starts each reply with a tag (`[NEXT]`, `[FOLLOWUP]`, `[REPEAT]`, `[END]`); the code decides what happens next, at most one follow-up per topic, hard stop at 18 turns.
 - **Streaming.** The reply is sent sentence by sentence and each sentence's voice is fetched while the previous one plays.
 - **Free fallbacks.** Without Sarvam or Deepgram keys, transcription uses Groq Whisper and the voice is the browser's own.
@@ -35,7 +35,7 @@ npm run bench              # all six personas, ~15 min on Groq's free tier
 npm run bench -- breaker   # one persona
 ```
 
-Each simulated candidate has fixed background facts and a speaking style (`bench/personas.js`). A small model writes what they say, Microsoft's neural Hindi / Indian-English voices speak it (edge-tts), every configured speech-to-text provider transcribes the same audio, and Meera answers through the real streaming endpoint. At the end the real report is generated and a judge model lists any claim in it the candidate never made. Results go to `public/bench/results.json`; open `/review.html` to see them next to real sessions.
+Each simulated candidate has fixed background facts and a speaking style (`bench/personas.js`). A small model writes what they say, Microsoft's neural Hindi / Indian-English voices speak it (edge-tts), every configured speech-to-text provider transcribes the same audio, and the interviewer answers through the real streaming endpoint. At the end the real report is generated and a judge model lists any claim in it the candidate never made. Results go to `public/bench/results.json`; open `/review.html` to see them next to real sessions.
 
 Checks (`public/checks.js`, shared by the bench and the review page): spoken control tags, comments on language or accent, invented facts or numbers in the report, transcription that lost the meaning, English words lost or written in Hindi script, repeated questions, two questions in one turn, replies over 50 words, waits over 2.5 s, praise, interruptions, interviews that ended early.
 
@@ -44,12 +44,26 @@ Checks (`public/checks.js`, shared by the bench and the review page): spoken con
 Like a proctored interview, without recording anything. Google's MediaPipe face tracker runs in the browser about 10 times a second (`public/proctor.js`). Only events go into the report and the session log:
 
 - **Another face** in view for more than 1 s.
-- **Voice without lip movement:** the voice detector hears speech for 1.5 s or more (while Meera is silent) and the mouth score barely changes. This catches someone else answering, or audio played in.
+- **Voice without lip movement:** the voice detector hears speech for 1.5 s or more (while the interviewer is silent) and the mouth score barely changes. This catches someone else answering, or audio played in.
 - **Face not visible** for more than 3 s.
 
 Tested in Chrome with fake camera feeds made from a still portrait: one face gives "face visible" and, while speech plays, "voice without lip movement" (mouth movement exactly 0.000, as a photo should); two copies side by side give "another face"; no face gives "face not visible", once per episode.
 
 Then on a real laptop webcam (`/camera-check.html`, a noisy room): mouth movement was 0.039 while talking, 0.001 while quiet and 0.000 with lips held still while a voice note played, so the "lips not moving" threshold was set to 0.01 (it was a guess of 0.02). Lips-still and a second face were both caught. Background voices in the room were also flagged as "voice without lip movement", in the quiet step and at the start of the talking step: the rule cannot tell a roommate from audio played in, which is why it is shown as a practice signal ("find a quieter place"), not as cheating. Phones and dim light are not checked yet.
+
+## First real test, on a laptop with speakers (14 Dec 2026)
+
+The bench never tested what happens when the interviewer's voice comes out of laptop speakers. A real session (log kept privately) went badly:
+
+| What happened | Cause | Fix |
+|---|---|---|
+| 32 s of the interviewer's own question came back as the candidate's answer; "Good question" and "Could you tell me?" were heard as interruptions, so she cut herself off mid-sentence (the "stammer") | Interrupting by talking was on by default; the browser's own voice is not removed by echo cancellation | Interrupting is off unless you say you wear headphones; speech that starts while she is audible or within 0.5 s is ignored; a transcript that is mostly her last line is dropped (`echo` check) |
+| "अधिया वुटारी काथी तानिया" before the greeting | Whisper makes up words from noise and echo | Whisper's average log-probability is checked (-0.07 on clear speech, -2.17 on this kind of output); below -0.8 the text is dropped |
+| The interviewer switched to Hindi in Devanagari, which the voice cannot read | Garbled Devanagari input pulled her into Hindi | She always speaks English and asks again when the input makes no sense; `not-english` check |
+| "I can't see you, we're connected via audio" with the camera on | She did not know about the camera | She says she can hear them and continues |
+| A male robotic voice for "Meera" | No Sarvam key, so the browser's default Windows voice | Deepgram Aura-2 voice (female); browser fallback prefers a female voice; the interviewer has no personal name |
+| The report wrote "a 10% increase in retention" for a candidate who never answered | The model filled a gap with a number | Numbers the candidate never said are replaced with [your number] in code; "you did not answer" is said plainly |
+| All 4 camera flags were "voice without lips" | Her voice through the speakers | Fixed by the same echo rule |
 
 ## What the first bench run found (14 Dec 2026)
 
@@ -109,8 +123,9 @@ Deploys to Vercel as is (static `public/` plus `api/` functions); set the same v
 
 - Groq's free tier, measured: 100 requests a day per model, 10 a minute and 8,000 tokens a minute on gpt-oss-120b. One interview is about 12 requests, so one key covers roughly 8 interviews a day on the big model and 8 more on the small one. `GROQ_API_KEY` takes several comma-separated keys and moves to the next when one is used up; when all are, the student is told so plainly.
 - A full bench run uses about 150 requests: run it with its own key, or one persona at a time. Keys from the same Groq account share one quota.
-- Camera checks: the face model (about 4 MB) loads while Meera says hello; on a slow first visit the first answer may go unchecked. A phone held by someone else, or a second person out of frame, is not caught. These are practice signals, not proof of cheating.
+- Camera checks: the face model (about 4 MB) loads during the greeting; on a slow first visit the first answer may go unchecked. A phone held by someone else, or a second person out of frame, is not caught. These are practice signals, not proof of cheating.
 - About 1.2 s of silence ends a turn, then transcription and the first sentence follow one after another (see the review page for measured waits).
-- With interrupting on and no headphones, echo can make Meera cut herself off.
+- With interrupting turned on and no headphones, echo can make the interviewer cut herself off.
+- Deepgram's voices are American; Sarvam's Indian voice is used when a Sarvam key is set.
 - No rate limit per visitor yet; a public link can use up free credits.
 - The bench uses synthetic voices, which are cleaner than a real phone mic in a hostel room; real sessions on the review page are the check for that.

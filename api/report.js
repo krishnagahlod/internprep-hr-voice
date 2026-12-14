@@ -10,7 +10,8 @@ export async function POST(request) {
   for (let attempt = 0; attempt < 2; attempt++) {   // one retry when the JSON comes back broken
     try {
       const { text, model } = await groqChat(reportMessages(input), { json: true });
-      return Response.json({ ...cleanReport(text), model });
+      const said = input.history.filter((m) => m.role === 'user').map((m) => m.content).join(' ');
+      return Response.json({ ...cleanReport(text, said), model });
     } catch (e) {
       console.error('report', e.message);
       if (isQuota(e)) return Response.json({ error: OUT_OF_QUOTA }, { status: 429 });   // retrying cannot help

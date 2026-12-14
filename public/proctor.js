@@ -75,7 +75,7 @@ export function makeProctor() {
 }
 
 // Browser side: camera, face tracker, and a loop feeding makeProctor. isSpeaking() says whether the candidate's
-// voice is being heard right now (and Meera is not talking). Returns {proctor, stop}.
+// voice is being heard right now (and the interviewer is not talking). Returns {proctor, stop}.
 export async function startCamera(video, { isSpeaking, onEvent, onFaces }) {
   const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
   video.srcObject = stream;

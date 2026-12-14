@@ -21,6 +21,7 @@ export async function POST(request) {
         flush(true);
         send({ ...applyReply(raw, input.step), model, ms: Date.now() - t0 });
       } catch (e) {
+        console.error('chat', e.message);
         send({ error: isQuota(e) ? OUT_OF_QUOTA : 'The interviewer could not reply. Please try again.' });
       }
       out.close();

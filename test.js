@@ -113,3 +113,16 @@ console.log('episode checks passed');
 assert.deepEqual(kinds({ log: [{ who: 'interviewer', text: 'Good question. I don\'t have the exact salary range; the company shares it after selection. Any other question?', step: { i: 6 } }] }), []);
 assert.deepEqual(kinds({ log: [{ who: 'interviewer', text: 'The salary is 8 lakh per annum.', step: { i: 6 } }] }), ['company-claim']);
 console.log('company check passed');
+
+// live test 14 Dec: the mic heard the interviewer's own question; the report invented "a 10% increase"
+import { isEcho } from './public/checks.js';
+import { guessing } from './api/stt.js';
+assert.equal(isEcho('From the HR team, could you please introduce yourself briefly', 'Hello Krishna, I am your AI interviewer from the HR team. Could you please introduce yourself briefly?'), true);
+assert.equal(isEcho('I am from IIT Bombay, I did a team project', 'Could you please introduce yourself briefly?'), false);
+assert.equal(isEcho('Hello', 'Hello Krishna'), false);   // too short to judge
+const r1 = cleanReport(JSON.stringify({ answers: [{ question: 'q', you_said: 'y', say_it_like_this: 'It led to a 10% increase over 2 months and [your result].', tip: 't' }] }), 'I worked for 2 months');
+assert.equal(r1.answers[0].say_it_like_this, 'It led to a [your number] increase over 2 months and [your result].');
+assert.deepEqual(kinds({ log: [{ who: 'interviewer', text: 'कृपया अपना परिचय दें।', step: { i: 1 } }] }), ['ended-early', 'not-english']);
+assert.equal(guessing([{ start: 0, end: 3, avg_logprob: -2.17 }]), true);
+assert.equal(guessing([{ start: 0, end: 3, avg_logprob: -0.07 }, { start: 3, end: 4, avg_logprob: -1.2 }]), false);
+console.log('echo, report number, Hindi reply and Whisper guess checks passed');

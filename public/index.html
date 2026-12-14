@@ -21,43 +21,58 @@
   </header>
 
   <main>
-    <section id="setup" class="card">
-      <p class="eyebrow">HR round · voice · about 8 minutes</p>
-      <h1>Bolo jaise comfortable ho.<br>Sunao interview wali English mein.</h1>
-      <p class="lead">Meera, an AI HR interviewer, takes you through a real campus HR round. Answer out loud in English, Hindi or a mix. At the end you get each answer back the way you could say it in the interview, with a voice you can play.</p>
-      <form id="setup-form">
+    <section id="setup" class="setup">
+      <div class="pitch">
+        <p class="kicker">HR round practice, out loud, about 8 minutes</p>
+        <h1>Bolo jaise comfortable ho.<br>Sunao interview wali English mein.</h1>
+        <p class="lead">An AI interviewer takes you through a real campus HR round: seven questions, follow-ups when an answer is vague. Answer in English, Hindi or a mix. At the end, every answer comes back the way you could say it in the room, and you can try it again.</p>
+        <p class="fine links"><a href="/review.html">How the interviewer is tested</a><a href="/camera-check.html">Try the camera checks</a></p>
+      </div>
+      <form id="setup-form" class="card">
         <label>Your first name<input id="name" required maxlength="40" autocomplete="given-name" placeholder="Rahul"></label>
         <label>Role you are preparing for<input id="role" required maxlength="80" list="roles" placeholder="Analyst at a bank"></label>
         <datalist id="roles">
           <option value="Analyst at a bank"><option value="Software engineer"><option value="Product analyst">
           <option value="Core chemical engineer"><option value="Business consultant"><option value="Data analyst">
         </datalist>
-        <label class="check"><input id="barge" type="checkbox" checked> Let me interrupt Meera by talking (turn off if she keeps cutting herself off on speakers)</label>
-        <label class="check"><input id="camera" type="checkbox" checked> Camera checks, like a proctored interview: one face in view, and your lips move when a voice is heard. The video stays on this device and is never recorded.</label>
+        <label class="check"><input id="camera" type="checkbox" checked> <span>Camera checks, like a proctored round: one face in view, lips moving when a voice is heard. The video stays on this device.</span></label>
+        <label class="check"><input id="barge" type="checkbox"> <span>I'm wearing headphones (lets me interrupt by talking)</span></label>
         <button type="submit" class="primary">Start the interview</button>
+        <p class="fine">Chrome or Edge on a laptop works best. Your voice goes to speech and AI providers (Deepgram, Groq, Sarvam) to transcribe and reply; nothing is saved on our side. Practice only: feedback is AI-written.</p>
       </form>
-      <p class="fine">Use Chrome or Edge and headphones if you can. Your voice is sent to speech and AI providers (Sarvam, Deepgram, Groq) to transcribe and reply; nothing is saved on our side. Practice only: the feedback is AI-written.</p>
-      <p class="fine"><a href="/review.html">How Meera is tested: failure checks on real and simulated interviews →</a> · <a href="/camera-check.html">Test the camera checks on your camera →</a></p>
     </section>
 
-    <section id="call" class="card" hidden>
-      <div class="stage">
-        <div id="orb" class="orb" data-state="idle" aria-hidden="true"></div>
-        <p id="status" class="status" role="status" aria-live="polite">Getting the microphone ready…</p>
+    <section id="call" class="room" data-state="idle" hidden>
+      <div class="room-bar">
+        <span class="live"><span class="dot" aria-hidden="true"></span><span id="role-label">HR round</span></span>
+        <ol id="progress" class="progress" aria-label="Interview progress"></ol>
+        <span id="timer" class="timer" aria-label="Time in interview">00:00</span>
       </div>
-      <figure id="cam-box" class="cam" hidden>
-        <video id="cam" muted playsinline aria-label="Your camera, checked on this device only"></video>
-        <figcaption id="cam-status" role="status" aria-live="polite">Starting camera checks…</figcaption>
-      </figure>
-      <ol id="transcript" class="transcript" aria-label="Conversation"></ol>
-      <div class="row">
+      <div class="tiles">
+        <div class="tile-box them">
+          <div id="orb" class="voice" data-state="idle" aria-hidden="true"><span></span><span></span><span></span></div>
+          <span class="name">AI interviewer</span>
+        </div>
+        <figure id="cam-box" class="tile-box you">
+          <span id="you-initial" class="initial" aria-hidden="true"></span>
+          <video id="cam" muted playsinline hidden aria-label="Your camera, checked on this device only"></video>
+          <figcaption><span id="you-name" class="name">You</span><span id="cam-status" class="cam-status" role="status" aria-live="polite"></span></figcaption>
+        </figure>
+      </div>
+      <p id="caption" class="caption" aria-live="polite"></p>
+      <p id="status" class="status" role="status" aria-live="polite">Getting the microphone ready…</p>
+      <div class="controls">
         <button id="mute" type="button">Pause mic</button>
-        <button id="end" type="button" class="danger">End and get my report</button>
+        <button id="end" type="button" class="end">End and get my report</button>
       </div>
+      <details class="log">
+        <summary>Transcript</summary>
+        <ol id="transcript" class="transcript" aria-label="Conversation"></ol>
+      </details>
     </section>
 
-    <section id="report" class="card" hidden>
-      <p class="eyebrow">Your HR round report</p>
+    <section id="report" class="card report" hidden>
+      <p class="kicker">Your HR round report</p>
       <h2 id="verdict">Writing your report…</h2>
       <div id="stats" class="stats"></div>
       <div id="answers"></div>

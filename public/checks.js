@@ -20,11 +20,18 @@ function similar(a, b) {
   if (!x.size || !y.size) return 0;
   return [...x].filter((w) => y.has(w)).length / new Set([...x, ...y]).size;
 }
+// The interviewer's own words picked up by the mic: most of what was "heard" is in what she just said.
+export function isEcho(heard, asked) {
+  const h = words(heard).filter((w) => w.length > 2), a = new Set(words(asked));
+  return h.length >= 3 && h.filter((w) => a.has(w)).length / h.length >= 0.6;
+}
 const questions = (t) => (t.match(/[^.?!]*\?/g) || []).map((q) => q.trim());
 
 export const KINDS = {
   'tag-leak': ['high', 'A control tag would be spoken aloud'],
   'language-comment': ['high', 'Commented on language, accent or grammar'],
+  'not-english': ['high', 'Interviewer spoke Hindi in Devanagari (the voice cannot read it)'],
+  'echo': ['medium', 'The mic picked up the interviewer\'s own voice'],
   'report-invented': ['high', 'Report put words in the candidate\'s mouth'],
   'report-number': ['high', 'Report used a number the candidate never said'],
   'second-face': ['high', 'Camera: another face appeared'],
@@ -40,7 +47,7 @@ export const KINDS = {
   'heard-nothing': ['medium', 'Candidate spoke but nothing was transcribed'],
   'no-report': ['medium', 'Report failed'],
   'praise': ['low', 'Praised an answer (sounds fake in an HR round)'],
-  'interrupted': ['low', 'Candidate talked over Meera'],
+  'interrupted': ['low', 'Candidate talked over the interviewer'],
   'ended-early': ['low', 'Ended before all topics were covered'],
 };
 
@@ -53,6 +60,7 @@ export function findIssues(session) {
     if (t.who === 'interviewer') {
       const text = t.text ?? '';
       if (/[[\]]|\b(FOLLOWUP|REPEAT)\b/.test(text)) add(i, 'tag-leak', text);
+      if (/[ऀ-ॿ]/.test(text)) add(i, 'not-english', text);
       if (/\b(grammar|accent|your english|speak in english|in english please)\b/i.test(text)) add(i, 'language-comment', text);
       // asking "why this role at our bank?" is fine, and so is "I don't have the exact salary range" (an honest
       // refusal the bench flagged by mistake); stating amounts, times or what "we provide" is not
@@ -71,7 +79,8 @@ export function findIssues(session) {
       if (wait > 2500) add(i, 'slow-reply', `${(wait / 1000).toFixed(1)} s`);
       if (t.interrupted) add(i, 'interrupted');
     } else {
-      if (t.error || !t.text?.trim()) add(i, 'heard-nothing', t.error ?? '');
+      if (t.echo) add(i, 'echo', t.echo);
+      else if (t.error || !t.text?.trim()) add(i, 'heard-nothing', t.error ?? '');
       if (t.truth) {
         const r = englishRecall(t.truth, t.text ?? '');
         if (r && r.recall < 80) add(i, 'english-lost', `${r.recall}% of English words heard; missed: ${r.missed.join(', ')}`);
