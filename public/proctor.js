@@ -94,8 +94,9 @@ export async function startCamera(video, { isSpeaking, onEvent, onFaces }) {
     const r = tracker.detectForVideo(video, now);
     const faces = r.faceLandmarks.length;
     const jaw = r.faceBlendshapes[0]?.categories.find((c) => c.categoryName === 'jawOpen')?.score ?? 0;
-    onFaces?.(faces);
-    for (const e of proctor.sample({ t: now - t0, faces, jaw, speaking: isSpeaking() })) onEvent?.(e);
+    const speaking = isSpeaking();
+    onFaces?.(faces, jaw, speaking);
+    for (const e of proctor.sample({ t: now - t0, faces, jaw, speaking })) onEvent?.(e);
   }, 100);
   return {
     proctor,

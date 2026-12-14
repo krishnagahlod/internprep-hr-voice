@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera check · HR Round in Hinglish</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='10' fill='%238b5cf6'/></svg>">
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@700,800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/bundle.min.js"></script>
+  <script type="module" src="/camera-check.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" style="color:inherit;text-decoration:none"><span class="tile" aria-hidden="true"></span>InternPrep AI</a>
+    <span class="by">camera check</span>
+  </header>
+  <main>
+    <section class="card">
+      <p class="eyebrow">Two minutes · nothing is recorded or uploaded</p>
+      <h1>Camera check</h1>
+      <p class="lead">Checks that the interview's camera checks work on your camera: four short steps, 15 seconds each. Everything runs on this device and uses no AI credits.</p>
+      <button id="start" type="button" class="primary">Start camera and mic</button>
+      <div id="live" hidden>
+        <figure class="cam big">
+          <video id="cam" muted playsinline aria-label="Your camera"></video>
+          <figcaption id="readout" role="status">Loading the face tracker…</figcaption>
+        </figure>
+        <ol id="steps" class="steps"></ol>
+        <div class="row">
+          <button id="download" type="button" disabled>Download results</button>
+        </div>
+        <p class="fine">Send the downloaded file to whoever is tuning the checks. It holds only numbers: faces counted, mouth movement, speech detected, events.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
