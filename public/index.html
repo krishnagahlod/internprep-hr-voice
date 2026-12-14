@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HR Round in Hinglish · InternPrep AI</title>
+  <meta name="description" content="Practise a campus HR interview out loud, in English, Hindi or both, and get your answers back in clean interview English.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='10' fill='%238b5cf6'/></svg>">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@700,800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@ricky0123/vad-web@0.0.31/dist/bundle.min.js"></script>
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <span class="brand"><span class="tile" aria-hidden="true"></span>InternPrep AI</span>
+    <span class="by">by golash</span>
+  </header>
+
+  <main>
+    <section id="setup" class="card">
+      <p class="eyebrow">HR round · voice · about 8 minutes</p>
+      <h1>Bolo jaise comfortable ho.<br>Sunao interview wali English mein.</h1>
+      <p class="lead">Meera, an AI HR interviewer, takes you through a real campus HR round. Answer out loud in English, Hindi or a mix. At the end you get each answer back the way you could say it in the interview, with a voice you can play.</p>
+      <form id="setup-form">
+        <label>Your first name<input id="name" required maxlength="40" autocomplete="given-name" placeholder="Rahul"></label>
+        <label>Role you are preparing for<input id="role" required maxlength="80" list="roles" placeholder="Analyst at a bank"></label>
+        <datalist id="roles">
+          <option value="Analyst at a bank"><option value="Software engineer"><option value="Product analyst">
+          <option value="Core chemical engineer"><option value="Business consultant"><option value="Data analyst">
+        </datalist>
+        <label class="check"><input id="barge" type="checkbox" checked> Let me interrupt Meera by talking (turn off if she keeps cutting herself off on speakers)</label>
+        <button type="submit" class="primary">Start the interview</button>
+      </form>
+      <p class="fine">Use Chrome or Edge and headphones if you can. Your voice is sent to Sarvam AI and Groq to transcribe and reply; nothing is saved on our side. Practice only: the feedback is AI-written.</p>
+    </section>
+
+    <section id="call" class="card" hidden>
+      <div class="stage">
+        <div id="orb" class="orb" data-state="idle" aria-hidden="true"></div>
+        <p id="status" class="status" role="status" aria-live="polite">Getting the microphone ready…</p>
+      </div>
+      <ol id="transcript" class="transcript" aria-label="Conversation"></ol>
+      <div class="row">
+        <button id="mute" type="button">Pause mic</button>
+        <button id="end" type="button" class="danger">End and get my report</button>
+      </div>
+    </section>
+
+    <section id="report" class="card" hidden>
+      <p class="eyebrow">Your HR round report</p>
+      <h2 id="verdict">Writing your report…</h2>
+      <div id="stats" class="stats"></div>
+      <div id="answers"></div>
+      <div class="two">
+        <div><h3>What worked</h3><ul id="strengths"></ul></div>
+        <div><h3>Work on next</h3><ul id="work-on"></ul></div>
+      </div>
+      <div class="row">
+        <button id="dl-report" type="button" class="primary">Download report</button>
+        <button id="dl-log" type="button">Download session log</button>
+        <button id="again" type="button">Practise again</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
