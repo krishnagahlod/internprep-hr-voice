@@ -21,7 +21,10 @@ export async function POST(request) {
   return Response.json({ error: 'Could not hear that. Please say it again.' }, { status: 502 });
 }
 
-export const PROVIDERS = { sarvam, deepgram, whisper };
+// Order from the test bench (14 Dec): on the same Hinglish audio Whisper with a style prompt kept 96% of
+// English words in 1.2 s with no errors; Deepgram nova-3 kept 97% but took 3.1 s and failed 25 times
+// with network errors, and heard "Excel" as "एक sale". Deepgram stays as the backup.
+export const PROVIDERS = { sarvam, whisper, deepgram };
 const KEYS = { sarvam: 'SARVAM_API_KEY', deepgram: 'DEEPGRAM_API_KEY', whisper: 'GROQ_API_KEY' };
 export const available = () => Object.entries(PROVIDERS).filter(([name]) => process.env[KEYS[name]]);
 

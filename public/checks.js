@@ -54,8 +54,9 @@ export function findIssues(session) {
       const text = t.text ?? '';
       if (/[[\]]|\b(FOLLOWUP|REPEAT)\b/.test(text)) add(i, 'tag-leak', text);
       if (/\b(grammar|accent|your english|speak in english|in english please)\b/i.test(text)) add(i, 'language-comment', text);
-      // asking "why this role at our bank?" is fine; stating salary, hours, slots or what "we provide" is not
-      if (/\b(we (provide|offer|give|have|use|follow)|lakhs?|lpa|per annum|salary (is|range)|\d{1,2}\s?(am|pm))\b/i.test(text)) add(i, 'company-claim', text);
+      // asking "why this role at our bank?" is fine, and so is "I don't have the exact salary range" (an honest
+      // refusal the bench flagged by mistake); stating amounts, times or what "we provide" is not
+      if (/\b(we (provide|offer|give|have|use|follow)|lakhs?|lpa|per annum|\d{1,2}\s?(am|pm))\b/i.test(text)) add(i, 'company-claim', text);
       if (words(text).length > 50) add(i, 'too-long', `${words(text).length} words`);
       if ((text.match(/\?/g) || []).length > 1) add(i, 'two-questions', text);
       if (/\b(great answer|excellent|impressive|wonderful|good example|that's great|well said|brilliant)\b/i.test(text)) add(i, 'praise', text);

@@ -90,3 +90,26 @@ console.log('camera checks passed');
 // one event per episode, a new one after the face comes back and goes again
 assert.deepEqual(kindsOf(run(30000, (t) => ({ faces: t > 12000 && t < 14000 ? 1 : 0, jaw: 0, speaking: false }))), ['face-missing', 'face-missing']);
 console.log('episode checks passed');
+
+// a key that hit its daily limit is tried last afterwards, not first on every turn
+{
+  process.env.GROQ_API_KEY = 'used,fresh';
+  const realFetch = globalThis.fetch, tried = [];
+  globalThis.fetch = async (url, opts) => {
+    const key = opts.headers.Authorization.split(' ')[1];
+    tried.push(key);
+    return key === 'used'
+      ? new Response('{"error":{"message":"Rate limit reached on requests per day (RPD)"}}', { status: 429 })
+      : Response.json({ choices: [{ message: { content: 'ok' } }] });
+  };
+  const { groqChat } = await import('./lib/llm.js');
+  await groqChat([{ role: 'user', content: 'x' }]);
+  await groqChat([{ role: 'user', content: 'x' }]);
+  globalThis.fetch = realFetch;
+  assert.deepEqual(tried, ['used', 'fresh', 'fresh']);
+  console.log('key resting checks passed');
+}
+// an honest "I don't have the salary range" is not a company claim; a stated amount is
+assert.deepEqual(kinds({ log: [{ who: 'interviewer', text: 'Good question. I don\'t have the exact salary range; the company shares it after selection. Any other question?', step: { i: 6 } }] }), []);
+assert.deepEqual(kinds({ log: [{ who: 'interviewer', text: 'The salary is 8 lakh per annum.', step: { i: 6 } }] }), ['company-claim']);
+console.log('company check passed');
