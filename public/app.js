@@ -153,6 +153,8 @@ function makeVoice({ onFirstSound, audible = false } = {}) {
   };
   const playOne = (d) => new Promise((resolve) => {
     current = resolve;
+    // a stalled stream (one live request hung for 129 s) or a missing onend must not freeze the call
+    setTimeout(resolve, 3000 + d.text.length * 120);
     if (!heard) { heard = true; v.audible = true; onFirstSound?.(d.a ? 'server' : 'browser'); }
     if (d.a) {
       const { a } = d;
@@ -164,7 +166,6 @@ function makeVoice({ onFirstSound, audible = false } = {}) {
       u.lang = 'en-IN';
       u.voice = femaleVoice();
       u.onend = u.onerror = resolve;
-      setTimeout(resolve, 2000 + d.text.length * 90);   // Chrome sometimes never fires onend; do not hang the call
       current = () => { speechSynthesis.cancel(); resolve(); };
       speechSynthesis.speak(u);
     }
