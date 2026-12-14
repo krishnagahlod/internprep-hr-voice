@@ -1,6 +1,6 @@
 import { speechStats } from './metrics.js';
 import { startCamera, PROCTOR_KINDS } from './proctor.js';
-import { isEcho } from './checks.js';
+import { isEcho, saysDone } from './checks.js';
 
 const $ = (id) => document.getElementById(id);
 const REDEMPTION_MS = 1200;   // silence that ends a turn; a longer pause is fine, the parts are joined
@@ -111,7 +111,7 @@ function renderProgress() {
   }));
 }
 const listening = () => setStatus('listening', S.muted ? 'Mic paused.'
-  : S.manual && S.draft ? 'Take your time. Press Done (or Space) when you have finished.' : 'Your turn. Speak whenever you are ready.');
+  : S.manual && S.draft ? 'Take your time. When you have finished, press Done or Space, or say “that’s all”.' : 'Your turn. Speak whenever you are ready.');
 
 function addLine(who, text) {
   const li = el('li', who, text);
@@ -349,7 +349,7 @@ async function onSegment(samples) {
   const seconds = samples.length / 16000;
   S.speechSec += seconds;
   S.speechEndAt = performance.now();
-  if (!S.talking) setStatus('thinking', 'Got it…');
+  if (!S.talking && !S.manual) setStatus('thinking', 'Got it…');   // with Done, a pause is not the end of the answer
   let res;
   try {
     res = await api('stt', toWav(samples));
@@ -361,6 +361,9 @@ async function onSegment(samples) {
   S.log.push({ at: new Date().toISOString(), who: 'candidate', text: res.text, stt: res.provider, sttMs: res.ms, audioSec: +seconds.toFixed(1) });
   const asked = S.history.findLast((m) => m.role === 'assistant')?.content ?? '';
   if (isEcho(res.text, asked)) { S.log.at(-1).echo = res.text; res.text = ''; }   // her own words, heard through the speakers
+  const said = saysDone(res.text);
+  if (said.done && S.manual) S.wantReply = true;   // 'that is all' works like the Done button
+  if (said.only && S.draft) res.text = '';         // a bare 'Done' is not part of the answer
   if (res.text) {
     // a pause in the middle of an answer: join it to the earlier part instead of starting a new answer
     const open = S.draft ? $('transcript').lastElementChild : null;
@@ -395,7 +398,7 @@ function onSpeechStart() {
   S.talking = true;
   stopSpeaking();
   S.seq++;   // any reply still being written is now stale
-  setStatus('hearing', S.manual ? 'Listening… press Done (or Space) when you finish.' : 'Listening…');
+  setStatus('hearing', S.manual ? 'Listening… when you finish, press Done or say “that’s all”.' : 'Listening…');
 }
 
 async function start(e) {

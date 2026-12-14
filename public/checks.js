@@ -25,6 +25,16 @@ export function isEcho(heard, asked) {
   const h = words(heard).filter((w) => w.length > 2), a = new Set(words(asked));
   return h.length >= 3 && h.filter((w) => a.has(w)).length / h.length >= 0.6;
 }
+
+// Saying you are done works like the Done button. In a live test the candidate said "Thank you.", "Done" and
+// "So that was all" to end answers. Only at the end of a part (after a pause), and "done" or "thank you" only on its
+// own, so "...the work I had done." does not end an answer.
+const DONE_END = /(that'?s (all|it|my answer)|that (is|was) (all|it|my answer)|i'?m done|i am done|i'?m finished|bas itna hi|बस इतना ही)$/;
+const DONE_ALONE = /^(ok(ay)?,? )?(done|finished|thank you|thanks|that'?s it|bas|बस)$/;
+export function saysDone(text) {
+  const t = text.toLowerCase().replace(/[.,!?।…"]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return { done: DONE_ALONE.test(t) || DONE_END.test(t), only: DONE_ALONE.test(t) };
+}
 const questions = (t) => (t.match(/[^.?!]*\?/g) || []).map((q) => q.trim());
 
 export const KINDS = {

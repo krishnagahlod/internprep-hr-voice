@@ -11,7 +11,10 @@ assert.deepEqual(applyReply('[NEXT] Hi Rahul, tell me about yourself.', { i: -1,
 // follow-up stays on the topic; next moves on; repeat stays put
 assert.deepEqual(applyReply('[FOLLOWUP] What did you do?', { i: 1, f: 0, n: 2 }).step, { i: 1, f: 1, n: 3 });
 assert.deepEqual(applyReply('[NEXT] Okay. Why this role?', { i: 1, f: 1, n: 3 }).step, { i: 2, f: 0, n: 4 });
-assert.deepEqual(applyReply('[REPEAT] Sure, again:', { i: 2, f: 0, n: 4 }).step, { i: 2, f: 0, n: 5 });
+assert.deepEqual(applyReply('[REPEAT] Sure, again:', { i: 2, f: 0, n: 4 }).step, { i: 2, f: 1, n: 5 });
+// a repeat counts as an extra turn: the third live test was stuck on one question for six [REPEAT] turns
+assert.deepEqual(applyReply('[REPEAT] Can you explain more?', { i: 1, f: 2, n: 6 }).step, { i: 2, f: 0, n: 7 });
+assert.equal(applyReply('[OKAY] Thank you. [NEXT] Why this role?', { i: 0, f: 0, n: 1 }).reply, 'Thank you. Why this role?');
 // no tag: keep moving; markdown and stray tags removed
 assert.deepEqual(applyReply('**Okay**. [NEXT] Next one.', { i: 0, f: 0, n: 1 }), { reply: 'Okay. Next one.', step: { i: 1, f: 0, n: 2 }, done: false });
 // the last topic ends after its one follow-up, and NEXT there also ends
@@ -43,7 +46,7 @@ assert.equal(speechStats([], 0).wpm, null);
 console.log('all checks passed');
 // models sometimes space the tag or put it after a sentence: still parsed, never spoken
 assert.deepEqual(applyReply('Sure. [ REPEAT ] Where do you see yourself?', { i: 5, f: 0, n: 6 }),
-  { reply: 'Sure. Where do you see yourself?', step: { i: 5, f: 0, n: 7 }, done: false });
+  { reply: 'Sure. Where do you see yourself?', step: { i: 5, f: 1, n: 7 }, done: false });
 console.log('tag checks passed');
 
 // failure checks shared by the review page and the test bench
@@ -120,6 +123,11 @@ import { guessing } from './api/stt.js';
 assert.equal(isEcho('From the HR team, could you please introduce yourself briefly', 'Hello Krishna, I am your AI interviewer from the HR team. Could you please introduce yourself briefly?'), true);
 assert.equal(isEcho('I am from IIT Bombay, I did a team project', 'Could you please introduce yourself briefly?'), false);
 assert.equal(isEcho('Hello', 'Hello Krishna'), false);   // too short to judge
+const { saysDone } = await import('./public/checks.js');
+for (const t of ['Thank you.', 'Done', 'So that was all', "That's my answer.", 'बस इतना ही।', 'Okay, done.']) assert.equal(saysDone(t).done, true, t);
+for (const t of ['That was the work I had done.', 'Thank you for asking, so I started', 'It was all done by me', 'I am done with the first part and then']) assert.equal(saysDone(t).done, false, t);
+assert.equal(saysDone('Done').only, true);
+assert.equal(saysDone('So that was all').only, false);
 const r1 = cleanReport(JSON.stringify({ answers: [{ question: 'q', you_said: 'y', say_it_like_this: 'It led to a 10% increase over 2 months and [your result].', tip: 't' }] }), 'I worked for 2 months');
 assert.equal(r1.answers[0].say_it_like_this, 'It led to a [your number] increase over 2 months and [your result].');
 assert.deepEqual(kinds({ log: [{ who: 'interviewer', text: 'कृपया अपना परिचय दें।', step: { i: 1 } }] }), ['ended-early', 'not-english']);
