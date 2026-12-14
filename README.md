@@ -45,7 +45,9 @@ Like a proctored interview, without recording anything. Google's MediaPipe face 
 - **Voice without lip movement:** the voice detector hears speech for 1.5 s or more (while Meera is silent) and the mouth score barely changes. This catches someone else answering, or audio played in.
 - **Face not visible** for more than 3 s.
 
-Tested in Chrome with fake camera feeds made from a still portrait: one face gives "face visible" and, while speech plays, "voice without lip movement" (mouth movement exactly 0.000, as a photo should); two copies side by side give "another face"; no face gives "face not visible", once per episode. The thresholds are first guesses: the session log records mouth movement while speaking and while silent, so they can be tuned on real webcams.
+Tested in Chrome with fake camera feeds made from a still portrait: one face gives "face visible" and, while speech plays, "voice without lip movement" (mouth movement exactly 0.000, as a photo should); two copies side by side give "another face"; no face gives "face not visible", once per episode.
+
+Then on a real laptop webcam (`/camera-check.html`, a noisy room): mouth movement was 0.039 while talking, 0.001 while quiet and 0.000 with lips held still while a voice note played, so the "lips not moving" threshold was set to 0.01 (it was a guess of 0.02). Lips-still and a second face were both caught. Background voices in the room were also flagged as "voice without lip movement", in the quiet step and at the start of the talking step: the rule cannot tell a roommate from audio played in, which is why it is shown as a practice signal ("find a quieter place"), not as cheating. Phones and dim light are not checked yet.
 
 ## What the first bench run found (14 Dec 2026)
 

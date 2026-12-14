@@ -6,13 +6,15 @@ const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/f
 
 export const PROCTOR_KINDS = {
   'second-face': 'Another face appeared in the camera',
-  'voice-no-lips': 'A voice was heard while the candidate\'s lips were not moving',
+  'voice-no-lips': 'A voice was heard while the candidate\'s lips were not moving (someone else talking nearby, or audio playing)',
   'face-missing': 'The candidate\'s face was not visible',
 };
 
-// shortcut: thresholds are first guesses checked only with a still photo and synthetic speech; tune them on
-// real webcams with the numbers this logs (mouth movement while speaking vs silent) before trusting the flags.
-const SECOND_FACE_MS = 1000, MISSING_MS = 3000, LIP_WINDOW_MS = 2000, LIP_MIN_SPEECH_MS = 1500, STILL_MOUTH = 0.02, COOLDOWN_MS = 10000;
+// STILL_MOUTH from one real laptop webcam (14 Dec, /camera-check.html): lips still while a voice played gave
+// mouth movement 0.000, quiet 0.001, talking 0.039, so 0.01 sits well clear of both. The rule cannot tell a
+// roommate talking from audio played in, so it is a practice signal, not proof.
+// shortcut: one webcam, one person, a noisy room; re-check on phones and in dim light before trusting the flags.
+const SECOND_FACE_MS = 1000, MISSING_MS = 3000, LIP_WINDOW_MS = 2000, LIP_MIN_SPEECH_MS = 1500, STILL_MOUTH = 0.01, COOLDOWN_MS = 10000;
 
 const std = (xs) => {
   const m = xs.reduce((a, b) => a + b, 0) / xs.length;
